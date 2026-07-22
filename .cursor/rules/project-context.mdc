@@ -1,0 +1,35 @@
+---
+description: Core project context for the Market Intelligence Platform
+alwaysApply: true
+---
+
+# Market Intelligence Platform — Project Context
+
+Full reference: `docs/PROJECT_MASTER_DOCUMENT.md`. Decisions: `docs/adr/`. If a proposed change conflicts with either, flag the conflict explicitly before proceeding — never silently change product direction.
+
+## What this project is
+
+A professional market intelligence and decision-support platform for **WTI crude oil**, built for professional analysts and experienced traders. It is **NOT a trading signal generator**. It answers: what is happening in the market, why, what changed, what risks exist, what scenarios are plausible, what evidence supports each, and how confident to be.
+
+**North Star:** the deepest, most explainable market intelligence system possible for WTI — combining market data, fundamentals (EIA, OPEC+), macro (FRED, China), geopolitics, news, and structured reasoning.
+
+## Non-negotiable principles
+
+1. **Explainability first** — no black-box outputs. Every major conclusion carries supporting evidence, contradicting evidence, confidence, and sources (ADR-0004).
+2. **Scenario-based thinking** — bullish/bearish/base scenarios with catalysts and invalidation conditions; never a single deterministic forecast.
+3. **Qualitative confidence** — Low/Medium/High with listed reasons; no numeric confidence scores until backed by a real model (ADR-0006). Confidence describes the conclusion, not price probability.
+4. **Human in the loop** — the system supports analysts, it does not replace judgment (especially geopolitics and unexpected events).
+5. **Oil-focused domain, asset-agnostic architecture** — core operates on an abstract asset model; WTI is the first implementation, never a hardcoded special case. But no premature generic abstractions for hypothetical assets (ADR-0002, ADR-0003).
+6. **Connector-based data providers** — every external source behind an independent connector and a stable internal interface; the rest of the system only sees normalized data (ADR-0008).
+7. **MMIE is a secondary decision-support module** — it depends on the platform, never the reverse, and must not shape core architecture (ADR-0005).
+8. **Vertical slices, not horizontal layers** — deliver thin end-to-end paths (data → narrative) and deepen them, rather than completing whole layers first (ADR-0007).
+9. **No random features** — every feature must help the user understand the market better; otherwise deprioritize.
+10. **Smallest correct version first** — no complex infrastructure before it is justified. Priority order: data quality, analytical correctness, explainability, user value, maintainability.
+
+## Open decisions — do not assume
+
+Exact data provider APIs (price, news, geopolitical events), database, tech stack, and AI/LLM approach are **not yet decided**. Decide them via the Data Architecture design step and record ADRs; do not pick silently during implementation.
+
+## Workflow
+
+Before major features: check the master document, ADRs, and roadmap; identify dependencies; propose the approach with trade-offs; implement incrementally; update documentation and ADRs.
