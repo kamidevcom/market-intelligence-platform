@@ -1,0 +1,26 @@
+[project]
+name = "mip"
+version = "0.1.0"
+description = "Market Intelligence Platform - explainable market intelligence for WTI crude oil"
+requires-python = ">=3.12"
+dependencies = [
+    "pandas>=2.2",
+    "requests>=2.32",
+    "yfinance>=0.2.50",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+mip = "mip.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mip = ["schema.sql"]

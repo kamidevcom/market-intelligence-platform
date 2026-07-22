@@ -26,9 +26,11 @@ A professional market intelligence and decision-support platform for **WTI crude
 9. **No random features** — every feature must help the user understand the market better; otherwise deprioritize.
 10. **Smallest correct version first** — no complex infrastructure before it is justified. Priority order: data quality, analytical correctness, explainability, user value, maintainability.
 
-## Open decisions — do not assume
+## Decided vs. open — do not assume
 
-Exact data provider APIs (price, news, geopolitical events), database, tech stack, and AI/LLM approach are **not yet decided**. Decide them via the Data Architecture design step and record ADRs; do not pick silently during implementation.
+Decided (see ADRs 0009, 0010): Phase 1 sources are Yahoo Finance (`CL=F`, `^OVX`), EIA API v2, FRED, CFTC COT; stack is Python 3.13 + SQLite (`src/mip/`, CLI `mip`), storage layer isolated in `src/mip/db.py` for a later Postgres migration.
+
+Still open: news/geopolitical provider, OPEC+ and China sources, full futures curve source, web framework, frontend, LLM integration. Decide via ADR when the relevant phase starts; do not pick silently during implementation.
 
 ## Workflow
 

@@ -1,0 +1,105 @@
+"""Unit tests for the assessment and change-detection logic (no network)."""
+
+from mip.narrative import assess, diff_snapshots
+
+
+def make_fact(fact_id, direction, label=None, detail=None, as_of="2026-07-20",
+              percentile=None, stale=False):
+    return {
+        "id": fact_id,
+        "label": label or fact_id,
+        "series_id": f"test.{fact_id}",
+        "as_of": as_of,
+        "value": 1.0,
+        "direction": direction,
+        "percentile": percentile,
+        "detail": detail or f"{fact_id} is {direction}",
+        "stale": stale,
+    }
+
+
+def make_snapshot(facts, missing=None, stale_series=None):
+    return {
+        "asset": "WTI",
+        "as_of": "2026-07-22",
+        "facts": facts,
+        "missing": missing or [],
+        "stale_series": stale_series or [],
+        "quality_issues": [],
+    }
+
+
+def test_aligned_bullish_evidence_gives_bullish_bias():
+    snap = make_snapshot([
+        make_fact("price_trend", "up"),
+        make_fact("inventories", "down"),   # draw = bullish
+        make_fact("dollar", "down"),        # weak dollar = bullish
+        make_fact("positioning", "up"),
+    ])
+    result = assess(snap)
+    assert result["bias"] == "bullish"
+    assert result["score"] == 4
+    assert len(result["supporting"]) == 4
+    assert result["counteracting"] == []
+
+
+def test_bearish_bias_lists_supporting_as_aligned_with_bias():
+    snap = make_snapshot([
+        make_fact("price_trend", "down"),
+        make_fact("inventories", "up"),
+        make_fact("dollar", "up"),
+    ])
+    result = assess(snap)
+    assert "bearish" in result["bias"]
+    assert len(result["supporting"]) == 3  # aligned with the bearish bias
+
+
+def test_stale_facts_do_not_contribute_direction():
+    snap = make_snapshot(
+        [make_fact("price_trend", "up", stale=True),
+         make_fact("inventories", "up")],
+        stale_series=["test.price_trend"],
+    )
+    result = assess(snap)
+    assert result["score"] == -1  # only the inventory build counts
+
+
+def test_missing_inputs_reduce_confidence():
+    full = assess(make_snapshot([
+        make_fact("price_trend", "up"),
+        make_fact("inventories", "down"),
+        make_fact("dollar", "down"),
+        make_fact("positioning", "up"),
+    ]))
+    partial = assess(make_snapshot(
+        [make_fact("price_trend", "up")],
+        missing=["inventories", "dollar", "positioning"],
+    ))
+    order = ["Low", "Medium-Low", "Medium", "High"]
+    assert order.index(partial["confidence"]) < order.index(full["confidence"])
+    assert partial["confidence"] == "Low"
+
+
+def test_confidence_never_numeric():
+    result = assess(make_snapshot([make_fact("price_trend", "up")]))
+    assert result["confidence"] in {"Low", "Medium-Low", "Medium", "High"}
+
+
+def test_diff_detects_direction_change_and_new_data():
+    prev = make_snapshot([
+        make_fact("price_trend", "up", as_of="2026-07-18"),
+        make_fact("inventories", "down", as_of="2026-07-10"),
+    ])
+    curr = make_snapshot([
+        make_fact("price_trend", "down", as_of="2026-07-21"),
+        make_fact("inventories", "down", as_of="2026-07-17"),
+    ])
+    changes = diff_snapshots(curr, prev)
+    assert any("direction changed up -> down" in c for c in changes)
+    assert any("new data as of 2026-07-17" in c for c in changes)
+
+
+def test_diff_with_no_previous_snapshot():
+    curr = make_snapshot([make_fact("price_trend", "up")])
+    changes = diff_snapshots(curr, None)
+    assert changes == ["First snapshot - no previous state to compare against."]

@@ -27,8 +27,21 @@ This is **not** a trading signal generator. The platform is designed to help pro
 
 ## Current Stage
 
-Product definition and data architecture are complete. Phase 1 data sources are decided (all free): Yahoo Finance for WTI prices, EIA API v2 for inventories, FRED for macro, CFTC COT for positioning (see ADR-0009).
+The Phase 1 vertical slice is implemented and working: four data connectors (Yahoo Finance, EIA, FRED, CFTC COT — all free, see ADR-0009) feed a normalized, revision-aware SQLite store, and a rule-based engine produces an explainable market narrative with qualitative confidence and change detection. Stack: Python 3.13 + SQLite (ADR-0010).
 
-Next step: choose the tech stack and implement the Phase 1 vertical slice — data ingestion through a simple explainable market narrative.
+## Quickstart
 
-Tech stack, database, and AI model choices are intentionally still open.
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python -m pip install -e ".[dev]"
+copy .env.example .env    # optional: add free EIA/FRED API keys
+
+.\.venv\Scripts\mip init         # create database, register series
+.\.venv\Scripts\mip ingest      # fetch data from all connectors
+.\.venv\Scripts\mip status      # freshness of every series
+.\.venv\Scripts\mip narrative   # explainable WTI market state
+```
+
+Without an `EIA_API_KEY`, the inventory input is missing and the narrative says so explicitly (and lowers its confidence). Without a `FRED_API_KEY`, the FRED connector falls back to the keyless CSV endpoint.
+
+Next steps: deepen fundamentals (Phase 2 — full EIA set, OPEC+), then macro (Phase 3). Web framework, dashboard, and LLM integration remain open decisions.

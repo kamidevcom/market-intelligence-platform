@@ -37,6 +37,8 @@ Notes:
 | Data | Source | Access | Cost | Cadence | History |
 |---|---|---|---|---|---|
 | Managed Money / Producer positioning, WTI (contract code `067651`) | CFTC COT, Disaggregated Futures-Only (Socrata dataset `72hh-3qpy`) | Official public API, **no key required** | Free | Weekly (published Friday ~15:30 ET, positions as of Tuesday) | 2006→ |
+
+> Implementation finding (2026-07-22): `publicreporting.cftc.gov` and `cftc.gov` are unreachable from some networks (403 / DNS failure — apparent geo-blocking). The connector therefore tries the official Socrata API first and falls back to a free mirror of the official CFTC files (xoomar.com), parsing the raw disaggregated column layout and validating every row against the COT open-interest identity before accepting it.
 | Open interest (total) | Included in COT rows; also on `CL=F` | Free | Free | Weekly / daily | — |
 | Full futures curve (individual contract months) | **Open decision** — no stable free source. Candidates: Yahoo per-contract tickers (`CLX26.NYM`, fragile), paid APIs, broker data | — | — | Daily | — |
 
