@@ -37,6 +37,9 @@ data/cache/
 .DS_Store
 Thumbs.db
 
+# Generated reports
+reports/
+
 # Logs
 logs/
 *.log

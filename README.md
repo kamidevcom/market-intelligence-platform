@@ -39,8 +39,11 @@ copy .env.example .env    # optional: add free EIA/FRED API keys
 .\.venv\Scripts\mip init         # create database, register series
 .\.venv\Scripts\mip ingest      # fetch data from all connectors
 .\.venv\Scripts\mip status      # freshness of every series
-.\.venv\Scripts\mip narrative   # explainable WTI market state
+.\.venv\Scripts\mip narrative   # explainable WTI market state (text)
+.\.venv\Scripts\mip dashboard   # full HTML panel (reports/dashboard.html)
 ```
+
+The dashboard is a self-contained HTML page showing the current bias and confidence, every evidence fact with its source series, two years of charts per series, data freshness and revision counts, quality findings, and the platform's capabilities.
 
 Without an `EIA_API_KEY`, the inventory input is missing and the narrative says so explicitly (and lowers its confidence). Without a `FRED_API_KEY`, the FRED connector falls back to the keyless CSV endpoint.
 

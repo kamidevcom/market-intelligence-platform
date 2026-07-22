@@ -88,8 +88,8 @@ def cmd_status(_args) -> int:
     return 0
 
 
-def cmd_narrative(_args) -> int:
-    conn = _open()
+def _build_state(conn):
+    """Shared pipeline: quality -> snapshot -> assessment -> diff -> persist."""
     report = quality.run_checks(conn)
     snap = snapshot_mod.build_snapshot(conn, report)
     previous = db.recent_snapshots(conn, ASSET, n=1)
@@ -97,8 +97,31 @@ def cmd_narrative(_args) -> int:
     assessment = narrative.assess(snap)
     changes = narrative.diff_snapshots(snap, prev_facts)
     db.save_snapshot(conn, ASSET, snap)
+    return snap, assessment, changes
+
+
+def cmd_narrative(_args) -> int:
+    conn = _open()
+    snap, assessment, changes = _build_state(conn)
     print(narrative.render(snap, assessment, changes))
     conn.close()
+    return 0
+
+
+def cmd_dashboard(args) -> int:
+    from pathlib import Path
+
+    from . import dashboard
+
+    conn = _open()
+    snap, assessment, changes = _build_state(conn)
+    out = dashboard.generate(conn, snap, assessment, changes,
+                             Path.cwd() / "reports" / "dashboard.html")
+    conn.close()
+    print(f"Dashboard written to {out}")
+    if not args.no_open:
+        import webbrowser
+        webbrowser.open(out.as_uri())
     return 0
 
 
@@ -118,9 +141,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status", help="freshness of every series")
     sub.add_parser("narrative", help="build snapshot and print the market narrative")
 
+    p_dash = sub.add_parser("dashboard", help="render the HTML panel (reports/dashboard.html)")
+    p_dash.add_argument("--no-open", action="store_true", help="do not open the browser")
+
     args = parser.parse_args(argv)
     handler = {"init": cmd_init, "ingest": cmd_ingest,
-               "status": cmd_status, "narrative": cmd_narrative}[args.command]
+               "status": cmd_status, "narrative": cmd_narrative,
+               "dashboard": cmd_dashboard}[args.command]
     return handler(args)
 
 
