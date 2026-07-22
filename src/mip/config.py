@@ -50,8 +50,41 @@ SERIES: list[SeriesDef] = [
     SeriesDef("macro.rates.fedfunds", ASSET, "macro", "fred", "DFF",
               "daily", "percent", "Effective federal funds rate", 8),
     # -- Fundamentals (EIA) ------------------------------------------------
-    SeriesDef("wti.inventory.us_commercial", ASSET, "fundamental", "eia", "WCESTUS1",
+    # source_id encodes "route:seriesId" within the EIA API v2 tree.
+    # Series IDs verified against the live API on 2026-07-22
+    # (scripts/verify_eia_series.py).
+    SeriesDef("wti.inventory.us_commercial", ASSET, "fundamental", "eia",
+              "petroleum/stoc/wstk:WCESTUS1",
               "weekly", "kbbl", "US commercial crude stocks excl. SPR", 12),
+    SeriesDef("wti.inventory.cushing", ASSET, "fundamental", "eia",
+              "petroleum/stoc/wstk:W_EPC0_SAX_YCUOK_MBBL",
+              "weekly", "kbbl", "Cushing, OK crude stocks (WTI delivery point)", 12),
+    SeriesDef("wti.inventory.spr", ASSET, "fundamental", "eia",
+              "petroleum/stoc/wstk:WCSSTUS1",
+              "weekly", "kbbl", "US Strategic Petroleum Reserve crude stocks", 12),
+    SeriesDef("wti.inventory.gasoline", ASSET, "fundamental", "eia",
+              "petroleum/stoc/wstk:WGTSTUS1",
+              "weekly", "kbbl", "US total motor gasoline stocks (demand proxy)", 12),
+    SeriesDef("wti.inventory.distillate", ASSET, "fundamental", "eia",
+              "petroleum/stoc/wstk:WDISTUS1",
+              "weekly", "kbbl", "US distillate fuel oil stocks (demand proxy)", 12),
+    SeriesDef("wti.supply.us_production", ASSET, "fundamental", "eia",
+              "petroleum/sum/sndw:WCRFPUS2",
+              "weekly", "kbbl/d", "US crude oil field production (weekly estimate)", 12),
+    SeriesDef("wti.supply.refinery_util", ASSET, "fundamental", "eia",
+              "petroleum/sum/sndw:WPULEUS3",
+              "weekly", "percent", "US refinery percent utilization", 12),
+    SeriesDef("wti.trade.imports", ASSET, "fundamental", "eia",
+              "petroleum/sum/sndw:WCRIMUS2",
+              "weekly", "kbbl/d", "US crude oil imports", 12),
+    SeriesDef("wti.trade.exports", ASSET, "fundamental", "eia",
+              "petroleum/sum/sndw:WCREXUS2",
+              "weekly", "kbbl/d", "US crude oil exports", 12),
+    # OPEC production from EIA STEO (monthly; forecast months excluded at
+    # ingest - see ADR-0011).
+    SeriesDef("wti.supply.opec_production", ASSET, "fundamental", "eia",
+              "steo:COPR_OPEC",
+              "monthly", "mbbl/d", "OPEC crude oil production (EIA STEO, history only)", 75),
     # -- Positioning (CFTC COT) --------------------------------------------
     SeriesDef("wti.positioning.mm_net", ASSET, "positioning", "cftc", "067651:mm_net",
               "weekly", "contracts", "Managed money net position, WTI (disagg futures-only)", 13),

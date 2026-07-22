@@ -65,6 +65,15 @@ def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
     simple_charts = [
         ("wti.vol.ovx", "Implied Volatility (OVX)", "index", "#ef5350"),
         ("wti.inventory.us_commercial", "US Commercial Crude Inventories", "kbbl", "#66bb6a"),
+        ("wti.inventory.cushing", "Cushing Crude Stocks (WTI delivery point)", "kbbl", "#4db6ac"),
+        ("wti.inventory.spr", "Strategic Petroleum Reserve", "kbbl", "#a1887f"),
+        ("wti.inventory.gasoline", "US Gasoline Stocks", "kbbl", "#f06292"),
+        ("wti.inventory.distillate", "US Distillate Stocks", "kbbl", "#ce93d8"),
+        ("wti.supply.us_production", "US Crude Production", "kbbl/d", "#ffd54f"),
+        ("wti.supply.opec_production", "OPEC Crude Production (EIA STEO)", "Mbbl/d", "#ffab91"),
+        ("wti.supply.refinery_util", "Refinery Utilization", "%", "#90caf9"),
+        ("wti.trade.imports", "US Crude Imports", "kbbl/d", "#80cbc4"),
+        ("wti.trade.exports", "US Crude Exports", "kbbl/d", "#bcaaa4"),
         ("wti.positioning.mm_net", "Managed Money Net Positioning", "contracts", "#26c6da"),
         ("wti.positioning.open_interest", "Open Interest (WTI futures)", "contracts", "#8d6e63"),
         ("macro.usd.broad", "Broad US Dollar Index", "index", "#9ccc65"),
@@ -289,6 +298,7 @@ def render_html(ctx: dict[str, Any]) -> str:
   <div class="headline">
     <span class="pill" style="background:{bias_color}">Bias: {escape(bias)}</span>
     <span class="pill" style="background:#37474f">Confidence: {escape(assess['confidence'])}</span>
+    {f'<span class="pill" style="background:#455a64">Supply/demand: {escape(assess["fundamental_balance"]["label"])}</span>' if assess.get('fundamental_balance', {}).get('present') else ''}
   </div>
 </header>
 

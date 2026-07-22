@@ -106,23 +106,113 @@ def build_snapshot(conn: sqlite3.Connection, quality: QualityReport,
     else:
         missing.append("implied volatility (OVX)")
 
-    # --- Inventories ---------------------------------------------------------
-    inv = frame("wti.inventory.us_commercial")
-    if len(inv) >= 5:
-        delta1 = float(inv.iloc[-1] - inv.iloc[-2]) / 1000  # kbbl -> Mbbl
-        delta4 = float(inv.iloc[-1] - inv.iloc[-5]) / 1000
+    # --- Fundamentals: inventories -------------------------------------------
+    def stock_fact(fact_id: str, label: str, series_id: str,
+                   missing_label: str | None = None) -> None:
+        """Weekly stock series: latest draw/build + 4-week trend (kbbl -> Mbbl)."""
+        stocks = frame(series_id)
+        if len(stocks) < 5:
+            if missing_label:
+                missing.append(missing_label)
+            return
+        delta1 = float(stocks.iloc[-1] - stocks.iloc[-2]) / 1000
+        delta4 = float(stocks.iloc[-1] - stocks.iloc[-5]) / 1000
         direction = "down" if delta1 < 0 else ("up" if delta1 > 0 else "flat")
         word = "draw" if delta1 < 0 else "build"
         trend4 = "drawing" if delta4 < 0 else "building"
         facts.append(_fact(
-            "inventories", "US commercial crude inventories",
-            "wti.inventory.us_commercial", inv, delta1, direction,
-            f"Latest weekly {word} of {abs(delta1):.1f} Mbbl "
-            f"(4-week: {trend4} {abs(delta4):.1f} Mbbl; week ending {inv.index[-1].date()})",
-            stale="wti.inventory.us_commercial" in stale,
+            fact_id, label, series_id, stocks, delta1, direction,
+            f"{label}: weekly {word} of {abs(delta1):.1f} Mbbl "
+            f"(4-week: {trend4} {abs(delta4):.1f} Mbbl; week ending {stocks.index[-1].date()})",
+            stale=series_id in stale,
         ))
-    else:
-        missing.append("US crude inventories (EIA data not available)")
+
+    stock_fact("inventories", "US commercial crude inventories",
+               "wti.inventory.us_commercial",
+               "US crude inventories (EIA data not available)")
+    stock_fact("cushing", "Cushing crude stocks (WTI delivery point)",
+               "wti.inventory.cushing")
+    stock_fact("spr", "Strategic Petroleum Reserve", "wti.inventory.spr")
+
+    # Product stocks: gasoline + distillate combined (demand proxy).
+    gasoline = frame("wti.inventory.gasoline")
+    distillate = frame("wti.inventory.distillate")
+    if len(gasoline) >= 5 and len(distillate) >= 5:
+        common = gasoline.index.intersection(distillate.index)
+        products = (gasoline[common] + distillate[common]).sort_index()
+        if len(products) >= 5:
+            delta4 = float(products.iloc[-1] - products.iloc[-5]) / 1000
+            direction = "down" if delta4 < 0 else ("up" if delta4 > 0 else "flat")
+            trend = "drawing" if delta4 < 0 else "building"
+            facts.append(_fact(
+                "product_stocks", "Refined product stocks (gasoline + distillate)",
+                "wti.inventory.gasoline", products, delta4, direction,
+                f"Refined products (gasoline + distillate) {trend} {abs(delta4):.1f} Mbbl "
+                f"over 4 weeks (week ending {products.index[-1].date()}); "
+                f"draws imply firm end-user demand",
+                stale=("wti.inventory.gasoline" in stale or "wti.inventory.distillate" in stale),
+            ))
+
+    # --- Fundamentals: supply --------------------------------------------------
+    production = frame("wti.supply.us_production")
+    if len(production) >= 14:
+        last_p = float(production.iloc[-1])
+        prior_p = float(production.iloc[-14])  # ~13 weeks ago
+        chg_pct = (last_p / prior_p - 1) * 100
+        direction = "up" if chg_pct > 0.5 else ("down" if chg_pct < -0.5 else "flat")
+        facts.append(_fact(
+            "us_production", "US crude production", "wti.supply.us_production",
+            production, last_p, direction,
+            f"US production {last_p / 1000:.2f} Mbbl/d, {chg_pct:+.1f}% vs ~3 months ago",
+            stale="wti.supply.us_production" in stale,
+        ))
+
+    opec = frame("wti.supply.opec_production")
+    if len(opec) >= 4:
+        last_o = float(opec.iloc[-1])
+        prior_o = float(opec.iloc[-4])  # 3 months earlier
+        chg_pct = (last_o / prior_o - 1) * 100
+        direction = "up" if chg_pct > 0.5 else ("down" if chg_pct < -0.5 else "flat")
+        facts.append(_fact(
+            "opec_production", "OPEC crude production (EIA STEO)",
+            "wti.supply.opec_production", opec, last_o, direction,
+            f"OPEC production {last_o:.1f} Mbbl/d as of {opec.index[-1].strftime('%Y-%m')}, "
+            f"{chg_pct:+.1f}% vs 3 months earlier",
+            stale="wti.supply.opec_production" in stale,
+        ))
+
+    util = frame("wti.supply.refinery_util")
+    if not util.empty:
+        pct = _percentile_of_last(util, 104)  # 2y of weeks
+        last_u = float(util.iloc[-1])
+        direction = "up" if pct is not None and pct >= 70 else (
+            "down" if pct is not None and pct <= 30 else "flat")
+        facts.append(_fact(
+            "refinery_util", "Refinery utilization", "wti.supply.refinery_util",
+            util, last_u, direction,
+            f"Refinery utilization {last_u:.1f}%"
+            + (f" ({pct:.0f}th percentile of 2y)" if pct is not None else "")
+            + "; high runs imply strong refiner demand for crude",
+            percentile=pct, stale="wti.supply.refinery_util" in stale,
+        ))
+
+    # --- Fundamentals: trade flows (context) -----------------------------------
+    imports = frame("wti.trade.imports")
+    exports = frame("wti.trade.exports")
+    if len(imports) >= 5 and len(exports) >= 5:
+        common = imports.index.intersection(exports.index)
+        net = (imports[common] - exports[common]).sort_index()
+        if len(net) >= 5:
+            avg4 = float(net.tail(4).mean())
+            prev4 = float(net.tail(8).head(4).mean()) if len(net) >= 8 else avg4
+            direction = "up" if avg4 > prev4 else ("down" if avg4 < prev4 else "flat")
+            facts.append(_fact(
+                "net_imports", "US net crude imports", "wti.trade.imports",
+                net, avg4, direction,
+                f"Net imports {avg4 / 1000:.2f} Mbbl/d (4-week avg, "
+                f"prior 4-week {prev4 / 1000:.2f})",
+                stale=("wti.trade.imports" in stale or "wti.trade.exports" in stale),
+            ))
 
     # --- Macro ---------------------------------------------------------------
     usd = frame("macro.usd.broad")

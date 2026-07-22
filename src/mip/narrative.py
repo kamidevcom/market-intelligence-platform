@@ -14,23 +14,36 @@ from typing import Any
 # How each fact's direction maps to an oil-price signal: +1 bullish, -1 bearish.
 SIGNAL_MAP: dict[str, dict[str, int]] = {
     "price_trend": {"up": +1, "down": -1, "flat": 0},
-    "inventories": {"down": +1, "up": -1, "flat": 0},   # draw bullish, build bearish
     "dollar": {"up": -1, "down": +1, "flat": 0},
     "rates": {"up": -1, "down": +1, "flat": 0},
     "positioning": {"up": +1, "down": -1, "flat": 0},   # MM adding longs vs cutting
 }
 
+# Fundamental facts feed a structured supply/demand balance instead of voting
+# individually (their combined contribution to the overall bias is capped so
+# one data category cannot swamp the composite).
+FUNDAMENTAL_MAP: dict[str, dict[str, int]] = {
+    "inventories": {"down": +1, "up": -1, "flat": 0},      # draw = tightening
+    "cushing": {"down": +1, "up": -1, "flat": 0},
+    "product_stocks": {"down": +1, "up": -1, "flat": 0},   # product draws = firm demand
+    "us_production": {"up": -1, "down": +1, "flat": 0},    # more supply = loosening
+    "opec_production": {"up": -1, "down": +1, "flat": 0},
+    "refinery_util": {"up": +1, "down": -1, "flat": 0},    # high runs = crude demand
+}
+# Context-only fundamentals (policy-driven or ambiguous): spr, net_imports.
+FUNDAMENTAL_CONTRIBUTION_CAP = 2
+
 BIAS_LABELS = [
-    (3, "bullish"),
-    (1, "moderately bullish"),
-    (0, "neutral / mixed"),
-    (-2, "moderately bearish"),
-    (-3, "bearish"),
+    (4, "bullish"),
+    (2, "moderately bullish"),
+    (-1, "neutral / mixed"),
+    (-3, "moderately bearish"),
 ]
 
 
 def _signal(fact: dict[str, Any]) -> int:
-    mapping = SIGNAL_MAP.get(fact["id"])
+    """Directional oil-price signal of a single fact (0 for stale/context facts)."""
+    mapping = SIGNAL_MAP.get(fact["id"]) or FUNDAMENTAL_MAP.get(fact["id"])
     if mapping is None or fact.get("stale"):
         return 0
     return mapping.get(fact["direction"], 0)
@@ -43,8 +56,34 @@ def _bias_label(score: int) -> str:
     return "bearish"
 
 
+def _fundamental_balance(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Structured supply/demand assessment from the fundamental facts.
+
+    Fundamentals vote inside this sub-assessment; their combined effect on the
+    overall bias is capped so one data category cannot swamp the composite.
+    """
+    votes = 0
+    present = 0
+    for fact in snapshot["facts"]:
+        if fact["id"] in FUNDAMENTAL_MAP:
+            present += 1
+            votes += _signal(fact)
+    if votes >= 2:
+        label = "tightening"
+    elif votes <= -2:
+        label = "loosening"
+    elif present:
+        label = "balanced / mixed"
+    else:
+        label = "unknown (no fundamental data)"
+    contribution = max(-FUNDAMENTAL_CONTRIBUTION_CAP,
+                       min(FUNDAMENTAL_CONTRIBUTION_CAP, votes))
+    return {"label": label, "votes": votes, "present": present,
+            "contribution": contribution}
+
+
 def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """Structured assessment: bias, factors, confidence with reasons."""
+    """Structured assessment: bias, factors, fundamental balance, confidence."""
     facts = {f["id"]: f for f in snapshot["facts"]}
     supporting: list[str] = []
     counteracting: list[str] = []
@@ -52,14 +91,20 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
 
     for fact in snapshot["facts"]:
         sig = _signal(fact)
-        score += sig
+        if fact["id"] in SIGNAL_MAP:
+            score += sig  # fundamentals contribute via the capped balance below
         line = fact["detail"] + (" [STALE DATA]" if fact.get("stale") else "")
         if sig > 0:
             supporting.append(line)
         elif sig < 0:
             counteracting.append(line)
 
-    directional = [f for f in snapshot["facts"] if f["id"] in SIGNAL_MAP and not f.get("stale")]
+    balance = _fundamental_balance(snapshot)
+    score += balance["contribution"]
+
+    directional = [f for f in snapshot["facts"]
+                   if (f["id"] in SIGNAL_MAP or f["id"] in FUNDAMENTAL_MAP)
+                   and not f.get("stale")]
     bias = _bias_label(score) if directional else "unknown (insufficient data)"
     if score < 0:
         supporting, counteracting = counteracting, supporting  # supporting = aligned with bias
@@ -70,9 +115,9 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
     n_signals = len(directional)
 
     if n_signals >= 4:
-        conf_up.append(f"{n_signals} independent data categories contribute directional evidence")
+        conf_up.append(f"{n_signals} independent inputs contribute directional evidence")
     elif n_signals > 0:
-        conf_down.append(f"only {n_signals} data categories available for direction")
+        conf_down.append(f"only {n_signals} inputs available for direction")
 
     aligned = sum(1 for f in directional if _signal(f) != 0 and (_signal(f) > 0) == (score > 0))
     conflicting = sum(1 for f in directional if _signal(f) != 0 and (_signal(f) > 0) != (score > 0))
@@ -105,6 +150,7 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
     return {
         "bias": bias,
         "score": score,
+        "fundamental_balance": balance,
         "supporting": supporting,
         "counteracting": counteracting,
         "confidence": confidence,
@@ -145,6 +191,10 @@ def render(snapshot: dict[str, Any], assessment: dict[str, Any],
     lines.append("=" * 60)
     lines.append("")
     lines.append(f"Bias: {assessment['bias']}    Confidence: {assessment['confidence']}")
+    balance = assessment.get("fundamental_balance")
+    if balance and balance["present"]:
+        lines.append(f"Supply/demand balance: {balance['label']} "
+                     f"({balance['present']} fundamental inputs)")
     lines.append("")
 
     if assessment["supporting"]:
@@ -156,9 +206,10 @@ def render(snapshot: dict[str, Any], assessment: dict[str, Any],
         lines.extend(f"  - {s}" for s in assessment["counteracting"])
         lines.append("")
 
+    directional_ids = set(SIGNAL_MAP) | set(FUNDAMENTAL_MAP)
     neutral = [f["detail"] for f in snapshot["facts"]
-               if _signal(f) == 0 and f["id"] in SIGNAL_MAP and not f.get("stale")]
-    context = [f["detail"] for f in snapshot["facts"] if f["id"] not in SIGNAL_MAP]
+               if _signal(f) == 0 and f["id"] in directional_ids and not f.get("stale")]
+    context = [f["detail"] for f in snapshot["facts"] if f["id"] not in directional_ids]
     if neutral:
         lines.append("Neutral / balanced:")
         lines.extend(f"  . {s}" for s in neutral)

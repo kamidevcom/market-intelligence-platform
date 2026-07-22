@@ -48,17 +48,18 @@ The curve (contango/backwardation) is analytically valuable but has no reliable 
 
 Source: **EIA Open Data API v2** — official, free API key, generous rate limits. Weekly Petroleum Status Report published **Wednesday ~10:30 ET** (Thursday on holiday weeks).
 
-| Data | Candidate series ID | Phase |
-|---|---|---|
-| US commercial crude stocks (excl. SPR) | `WCESTUS1` | **1** |
-| Cushing, OK crude stocks | `W_EPC0_SAX_YCUOK_MBBL` | 2 |
-| Strategic Petroleum Reserve | `WCSSTUS1` | 2 |
-| US crude production (weekly estimate) | `WCRFPUS2` | 2 |
-| Refinery utilization | `WPULEUS3` | 2 |
-| Crude imports / exports | `WCRIMUS2` / `WCREXUS2` | 2 |
-| Gasoline & distillate stocks (demand proxy) | `WGTSTUS1` / `WDISTUS1` | 2 |
+| Data | Series ID (route) | Phase | Status |
+|---|---|---|---|
+| US commercial crude stocks (excl. SPR) | `WCESTUS1` (`petroleum/stoc/wstk`) | **1** | Live |
+| Cushing, OK crude stocks | `W_EPC0_SAX_YCUOK_MBBL` (`petroleum/stoc/wstk`) | 2 | Live |
+| Strategic Petroleum Reserve | `WCSSTUS1` (`petroleum/stoc/wstk`) | 2 | Live |
+| US crude production (weekly estimate) | `WCRFPUS2` (`petroleum/sum/sndw`) | 2 | Live |
+| Refinery utilization | `WPULEUS3` (`petroleum/sum/sndw`) | 2 | Live |
+| Crude imports / exports | `WCRIMUS2` / `WCREXUS2` (`petroleum/sum/sndw`) | 2 | Live |
+| Gasoline & distillate stocks (demand proxy) | `WGTSTUS1` / `WDISTUS1` (`petroleum/stoc/wstk`) | 2 | Live |
+| OPEC crude production (monthly, history only) | `COPR_OPEC` (`steo`) | 2 | Live (ADR-0011) |
 
-Series IDs must be verified against the EIA API browser at implementation time (v1→v2 ID mapping has pitfalls). API quirk: parameters use PHP-style brackets (`facets[series][]=...`); JSON-encoded params are silently rejected with HTTP 403.
+All series IDs above were verified against the live API on 2026-07-22 (`scripts/verify_eia_series.py`). API quirks: parameters use PHP-style brackets (`facets[series][]=...`); JSON-encoded params are silently rejected with HTTP 403; the STEO route facets on `seriesId` instead of `series`; STEO contains forecast months, which are excluded at ingest so stored observations remain historical facts.
 
 ### 1.4 Macro (Phase 1 subset, Phase 3 full)
 
@@ -86,9 +87,9 @@ Source: **FRED API** — official, free key, effectively unlimited for our volum
 
 Decision deferred to Phase 3 planning. Requirement to satisfy: monthly China manufacturing PMI + crude oil import volumes, with a source we can trust or cross-check.
 
-### 1.6 OPEC+ (Phase 2) — candidates, not decided
+### 1.6 OPEC+ (Phase 2) — decided (ADR-0011)
 
-No official API. Candidates: OPEC Monthly Oil Market Report (PDF, monthly), EIA STEO for OPEC production estimates (API, monthly), manual/curated event entry for OPEC+ meeting decisions. Likely outcome: EIA STEO series for numbers + a small curated event log for decisions. Decided at Phase 2 planning.
+Production numbers come from the **EIA STEO API** (`COPR_OPEC`, monthly, Mbbl/d) through the existing EIA connector; forecast months are excluded at ingest so only historical facts are stored. A curated OPEC+ decision/event log (meeting outcomes, quota changes) is deferred to Phase 4, when the Event model is introduced for all event types.
 
 ### 1.7 News & Geopolitical Events (Phase 4) — candidates, not decided
 

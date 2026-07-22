@@ -1,6 +1,6 @@
 # Market Intelligence Platform
 
-**Status:** Phase 1 delivered (vertical slice live)  
+**Status:** Phase 2 delivered (fundamental depth live)  
 **Primary market:** Crude Oil — WTI (CL)  
 **Architecture:** Oil-focused domain expertise, asset-agnostic core  
 **Stack:** Python 3.13 · SQLite · CLI + static HTML dashboard  
@@ -29,21 +29,21 @@ Target industries: FinTech, energy, commodity trading, asset management, financi
 
 ---
 
-## What Phase 1 delivers today
+## What the platform delivers today (Phases 1–2)
 
 End-to-end path: **ingest → normalize → quality checks → market-state snapshot → narrative → HTML panel**.
 
 | Layer | Implementation |
 |---|---|
 | Market data | WTI front-month OHLCV (`CL=F`), oil implied vol (`^OVX`) via Yahoo Finance |
-| Fundamentals | US commercial crude inventories via EIA API v2 |
+| Fundamentals | Full EIA weekly set: commercial crude, Cushing, SPR, gasoline/distillate stocks, US production, refinery utilization, imports/exports — plus monthly OPEC production (EIA STEO, history only) |
 | Macro | Broad USD index, fed funds; WTI spot as futures cross-check via FRED |
 | Positioning | CFTC COT managed-money net + open interest (official API + validated mirror fallback) |
 | Storage | SQLite: append-only observations, revision flags, raw payloads, snapshots |
-| Intelligence | Rule-based bias with supporting **and** counteracting evidence; qualitative confidence (Low–High) with reasons; change detection vs prior snapshot |
+| Intelligence | Rule-based bias with supporting **and** counteracting evidence; structured supply/demand balance (tightening / loosening / mixed) with capped contribution to the composite; qualitative confidence (Low–High) with reasons; change detection vs prior snapshot |
 | UI | CLI (`mip narrative`) + self-contained HTML dashboard (`mip dashboard`) |
 
-**Deliberately out of Phase 1:** news/geopolitics, full futures curve, OPEC+ depth, multi-asset expansion, LLM narrative generation, production web framework.
+**Deliberately deferred:** news/geopolitics, full futures curve, OPEC+ meeting-event log, multi-asset expansion, LLM narrative generation, production web framework.
 
 ---
 
@@ -159,9 +159,9 @@ Everything in this repository is written in **English** so it can be used direct
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Product definition + data architecture | Done |
-| 1 | Vertical slice: data → narrative → dashboard | **Done** |
-| 2 | Fundamental depth (full EIA, OPEC+) | Next |
-| 3 | Macro depth (China, broader FRED) | Planned |
+| 1 | Vertical slice: data → narrative → dashboard | Done |
+| 2 | Fundamental depth (full EIA, OPEC+) | **Done** |
+| 3 | Macro depth (China, broader FRED) | Next |
 | 4 | News & geopolitical intelligence | Planned |
 | 5–6 | Unified analytics + full intelligence engine | Planned |
 | 7 | Professional web dashboard | Planned |

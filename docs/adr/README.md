@@ -14,5 +14,6 @@ Lightweight records of significant product and technical decisions. Format: Cont
 | [0008](0008-connector-based-data-providers.md) | External data sources via independent connectors | Accepted |
 | [0009](0009-phase1-data-sources.md) | Phase 1 data sources — Yahoo Finance, EIA, FRED, CFTC | Accepted |
 | [0010](0010-tech-stack-phase1.md) | Phase 1 tech stack — Python + SQLite | Accepted |
+| [0011](0011-opec-data-source.md) | OPEC+ production data via EIA STEO (history only) | Accepted |
 
 When a decision is superseded, keep the old ADR and add a new one that references it. Do not silently rewrite history.

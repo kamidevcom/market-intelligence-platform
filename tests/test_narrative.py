@@ -85,6 +85,46 @@ def test_confidence_never_numeric():
     assert result["confidence"] in {"Low", "Medium-Low", "Medium", "High"}
 
 
+def test_fundamental_balance_tightening():
+    snap = make_snapshot([
+        make_fact("inventories", "down"),      # crude draw
+        make_fact("cushing", "down"),          # hub draw
+        make_fact("product_stocks", "down"),   # product draws
+        make_fact("refinery_util", "up"),      # strong runs
+    ])
+    result = assess(snap)
+    balance = result["fundamental_balance"]
+    assert balance["label"] == "tightening"
+    assert balance["votes"] == 4
+    # Contribution to the composite bias is capped.
+    assert balance["contribution"] == 2
+    assert result["score"] == 2
+
+
+def test_fundamentals_cannot_swamp_market_signals():
+    """Even with every fundamental bearish, capped contribution keeps the
+    composite within reach of the market-signal facts."""
+    snap = make_snapshot([
+        make_fact("price_trend", "up"),
+        make_fact("positioning", "up"),
+        make_fact("inventories", "up"),
+        make_fact("cushing", "up"),
+        make_fact("product_stocks", "up"),
+        make_fact("us_production", "up"),
+        make_fact("opec_production", "up"),
+    ])
+    result = assess(snap)
+    assert result["fundamental_balance"]["label"] == "loosening"
+    assert result["fundamental_balance"]["votes"] == -5
+    assert result["score"] == 0  # +2 market, -2 capped fundamentals
+
+
+def test_no_fundamentals_reports_unknown_balance():
+    result = assess(make_snapshot([make_fact("price_trend", "up")]))
+    assert result["fundamental_balance"]["label"] == "unknown (no fundamental data)"
+    assert result["fundamental_balance"]["contribution"] == 0
+
+
 def test_diff_detects_direction_change_and_new_data():
     prev = make_snapshot([
         make_fact("price_trend", "up", as_of="2026-07-18"),
