@@ -32,6 +32,10 @@ Decided (see ADRs 0009, 0010): Phase 1 sources are Yahoo Finance (`CL=F`, `^OVX`
 
 Still open: news/geopolitical provider, OPEC+ and China sources, full futures curve source, web framework, frontend, LLM integration. Decide via ADR when the relevant phase starts; do not pick silently during implementation.
 
+## Language
+
+Committed documentation, CLI/UI strings, ADRs, and reviewer-facing comments must be in **English**. This repository is a portfolio / company-facing project brief as well as a codebase.
+
 ## Workflow
 
 Before major features: check the master document, ADRs, and roadmap; identify dependencies; propose the approach with trade-offs; implement incrementally; update documentation and ADRs.

@@ -2,12 +2,13 @@
 
 ## Project Master Document & AI Development Context
 
-**Status:** Concept / Pre-Development
+**Status:** Phase 1 delivered (vertical slice live); Phase 2 next
 **Primary Market:** Crude Oil — WTI (CL)
 **Architecture:** Asset-Agnostic / Extensible
 **Primary User:** Professional Market Analyst / Professional Trader
 **Project Type:** Market Intelligence & Decision Support Platform
 **Core Philosophy:** Understand the market before making decisions.
+**Documentation language:** English (portfolio / company-facing)
 
 ---
 
@@ -1265,16 +1266,22 @@ The condensed, operational version of this document — North Star, core princip
 
 That rule is automatically loaded into every Cursor session, so this master document does not need to be pasted as a prompt. This document remains the deep human reference; the rule file is the always-on AI context. When this document changes in a way that affects principles or architecture, the rule file must be updated to match.
 
+## Language and portfolio use
+
+All committed documentation, CLI/UI copy, and ADRs are maintained in **English** so this repository can be presented directly to employers and technical reviewers as the project brief.
+
 ## Open Decisions
 
-The following are intentionally **not yet decided** and must not be treated as settled:
+**Decided for Phase 1** (see ADR-0009, ADR-0010): Yahoo Finance, EIA API v2, FRED, CFTC COT; Python 3.13 + SQLite; CLI + static HTML dashboard.
 
-* Exact data provider APIs (especially for price data, news, and geopolitical events)
-* Database technology
-* Backend and frontend tech stack
-* AI/LLM model and integration approach
+Still open (decide via ADR when the phase starts):
 
-These will be decided during the Product & Data Architecture design step (Phase 0) and recorded as ADRs.
+* News / geopolitical providers and methodology
+* OPEC+ and China demand sources
+* Full futures curve source
+* Production web framework and frontend stack
+* AI/LLM integration approach
+* Postgres migration timing (storage is isolated in `src/mip/db.py`)
 
 ---
 

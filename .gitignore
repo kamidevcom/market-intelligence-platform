@@ -16,6 +16,7 @@ venv/
 dist/
 build/
 *.egg-info/
+src/*.egg-info/
 
 # Node
 node_modules/
