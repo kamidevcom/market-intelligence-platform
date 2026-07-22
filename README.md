@@ -22,10 +22,13 @@ This is **not** a trading signal generator. The platform is designed to help pro
 ## Documentation
 
 - [Project Master Document](docs/PROJECT_MASTER_DOCUMENT.md) — the single source of truth for vision, product philosophy, architecture, and roadmap.
+- [Data Architecture](docs/data-architecture.md) — data inventory, sources, normalized model, quality checks, and the raw-data-to-intelligence flow.
 - [Architecture Decision Records](docs/adr/) — significant decisions and their rationale.
 
 ## Current Stage
 
-Product definition is complete (see master document). The next step, before any implementation, is designing the **Product & Data Architecture**: exactly which WTI data is needed, where each data category comes from, update cadence, and the path from raw data to market intelligence.
+Product definition and data architecture are complete. Phase 1 data sources are decided (all free): Yahoo Finance for WTI prices, EIA API v2 for inventories, FRED for macro, CFTC COT for positioning (see ADR-0009).
+
+Next step: choose the tech stack and implement the Phase 1 vertical slice — data ingestion through a simple explainable market narrative.
 
 Tech stack, database, and AI model choices are intentionally still open.
