@@ -18,6 +18,7 @@ from typing import Any
 import pandas as pd
 
 from . import db, narrative
+from . import dashboard_i18n as i18n
 from .config import ASSET, SERIES
 
 CHART_WINDOW_DAYS = 730  # ~2 years
@@ -148,80 +149,70 @@ BIAS_COLORS = {
     "moderately bearish": "#c62828", "bearish": "#b71c1c",
 }
 
-CAPABILITIES = [
-    ("Connector-based ingestion",
-     "Independent connectors for Yahoo Finance, EIA, FRED and CFTC COT (official API with "
-     "validated mirror fallback). Providers are replaceable without touching the core (ADR-0008/0009)."),
-    ("Revision-aware storage",
-     "Append-only observations: provider revisions never overwrite history, so "
-     "\"what did we know last week?\" stays answerable. Raw payloads archived for re-processing."),
-    ("Data quality as visible data",
-     "Freshness bounds per series, futures-vs-spot cross-check, jump detection. Failures "
-     "surface in the narrative and this panel - never silent log lines."),
-    ("Explainable market narrative",
-     "Rule-based bias with supporting AND counteracting evidence; every claim traceable "
-     "to a stored series and observation date. No black-box scores (ADR-0004)."),
-    ("Qualitative confidence",
-     "Low / Medium / High with explicit reasons that raise or lower it. Numeric scores "
-     "deferred until a real model backs them (ADR-0006)."),
-    ("Change detection",
-     "Each narrative is built from a point-in-time snapshot and compared with the previous "
-     "one to answer: what changed?"),
-    ("Asset-agnostic core",
-     "WTI is configuration, not code. The Series/Observation/Event model contains nothing "
-     "oil-specific (ADR-0003)."),
-]
+# Kept for backwards compatibility; canonical English strings live in dashboard_i18n.
+CAPABILITIES = i18n.CAPABILITIES_EN
 
 
-def _li(items: list[str], cls: str) -> str:
+def _li(items: list[str], cls: str, empty_label: str = "None.") -> str:
     if not items:
-        return "<p class='muted'>None.</p>"
+        return f"<p class='muted'>{escape(empty_label)}</p>"
     return "<ul class='" + cls + "'>" + "".join(f"<li>{escape(i)}</li>" for i in items) + "</ul>"
 
 
-def render_html(ctx: dict[str, Any]) -> str:
+def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     snap, assess = ctx["snapshot"], ctx["assessment"]
-    bias = assess["bias"]
-    bias_color = BIAS_COLORS.get(bias, "#616161")
+    s = i18n.ui(lang)
+    bias_key = assess["bias"]
+    bias_display = i18n.t_bias(bias_key, lang)
+    conf_display = i18n.t_confidence(assess["confidence"], lang)
+    bias_color = BIAS_COLORS.get(bias_key, "#616161")
+    charts = i18n.localize_charts(ctx["charts"], lang)
+    html_lang = "fa" if lang == "fa" else "en"
 
     fact_cards = ""
     arrow = {"up": "&#9650;", "down": "&#9660;", "flat": "&#9644;"}
     for f in snap["facts"]:
-        stale_badge = "<span class='badge stale'>STALE</span>" if f.get("stale") else ""
+        stale_badge = (f"<span class='badge stale'>{escape(i18n.t_state('STALE', lang))}</span>"
+                       if f.get("stale") else "")
+        # Percentile numeral stays English/Latin; only the title-side label changes.
         pct = f" &middot; {f['percentile']:.0f}th pct" if f.get("percentile") is not None else ""
+        label = i18n.t_fact_label(f["id"], f["label"], lang)
         fact_cards += f"""
         <div class='card fact'>
           <div class='fact-head'>
-            <span class='fact-label'>{escape(f['label'])}</span>
+            <span class='fact-label'>{escape(label)}</span>
             <span class='dir dir-{f['direction']}'>{arrow.get(f['direction'], '')}</span>
           </div>
           <div class='fact-detail'>{escape(f['detail'])}{pct}</div>
-          <div class='fact-meta'>series: {escape(f['series_id'])} &middot; as of {escape(str(f['as_of']))} {stale_badge}</div>
+          <div class='fact-meta'>{escape(s['fact_meta'].format(series_id=f['series_id'], as_of=f['as_of']))} {stale_badge}</div>
         </div>"""
 
     status_rows = ""
     for r in ctx["status_rows"]:
+        desc = i18n.t_series_desc(r["series_id"], r["description"], lang)
+        state_label = i18n.t_state(r["state"], lang)
         status_rows += (f"<tr><td class='mono'>{escape(r['series_id'])}</td>"
-                        f"<td>{escape(r['description'])}</td>"
+                        f"<td>{escape(desc)}</td>"
                         f"<td>{escape(r['source'])}</td><td>{escape(r['frequency'])}</td>"
                         f"<td>{escape(r['last'])}</td><td>{escape(r['age'])}</td>"
-                        f"<td><span class='badge {r['state']}'>{r['state'].upper()}</span></td>"
+                        f"<td><span class='badge {r['state']}'>{escape(state_label)}</span></td>"
                         f"<td class='num'>{r['count']:,}</td><td class='num'>{r['revisions']:,}</td></tr>")
 
     issue_rows = "".join(
         f"<tr><td>{escape(i['created_at'])}</td><td class='mono'>{escape(i['series_id'])}</td>"
         f"<td>{escape(i['issue_type'])}</td><td>{escape(i['detail'])}</td></tr>"
-        for i in ctx["recent_issues"]) or "<tr><td colspan='4' class='muted'>No issues recorded.</td></tr>"
+        for i in ctx["recent_issues"]) or (
+        f"<tr><td colspan='4' class='muted'>{escape(s['no_issues'])}</td></tr>")
 
     cap_cards = "".join(
         f"<div class='card cap'><h4>{escape(t)}</h4><p>{escape(d)}</p></div>"
-        for t, d in CAPABILITIES)
+        for t, d in i18n.capabilities(lang))
 
     chart_divs, chart_configs = "", []
-    for c in ctx["charts"]:
+    for c in charts:
         if c.get("empty"):
             chart_divs += (f"<div class='card chart'><h3>{escape(c['title'])}</h3>"
-                           f"<p class='muted'>No data ingested for this series yet.</p></div>")
+                           f"<p class='muted'>{escape(s['no_data'])}</p></div>")
             continue
         chart_divs += (f"<div class='card chart'><h3>{escape(c['title'])} "
                        f"<span class='unit'>({escape(c['unit'])})</span></h3>"
@@ -229,14 +220,22 @@ def render_html(ctx: dict[str, Any]) -> str:
         chart_configs.append(c)
 
     totals = ctx["totals"]
-    changes_html = _li(ctx["changes"], "changes")
-    missing_html = _li(snap.get("missing", []), "neg")
+    changes_html = _li(ctx["changes"], "changes", s["none"])
+    missing_html = _li(snap.get("missing", []), "neg", s["none"])
+
+    balance_pill = ""
+    bal = assess.get("fundamental_balance") or {}
+    if bal.get("present"):
+        bal_label = i18n.t_balance(bal["label"], lang)
+        balance_pill = (
+            f'<span class="pill" style="background:#455a64">'
+            f'{escape(s["pill_balance"].format(value=bal_label))}</span>')
 
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{html_lang}">
 <head>
 <meta charset="utf-8">
-<title>Market Intelligence Platform - {escape(ctx['asset'])}</title>
+<title>{escape(s['page_title'].format(asset=ctx['asset']))}</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
 <style>
   :root {{ --bg:#0f1420; --card:#1a2130; --border:#2a3347; --text:#dbe2ef; --muted:#8b96ab; }}
@@ -291,68 +290,71 @@ def render_html(ctx: dict[str, Any]) -> str:
 
 <header>
   <div>
-    <h1>Market Intelligence Platform &mdash; {escape(ctx['asset'])} Crude Oil</h1>
-    <div class="muted">Snapshot as of {escape(snap['as_of'])} &middot; generated {escape(ctx['generated'])}
-      &middot; sources: {escape(', '.join(ctx['sources']))}</div>
+    <h1>{escape(s['h1'].format(asset=ctx['asset']))}</h1>
+    <div class="muted">{escape(s['subtitle'].format(
+        as_of=snap['as_of'], generated=ctx['generated'],
+        sources=', '.join(ctx['sources'])))}</div>
   </div>
   <div class="headline">
-    <span class="pill" style="background:{bias_color}">Bias: {escape(bias)}</span>
-    <span class="pill" style="background:#37474f">Confidence: {escape(assess['confidence'])}</span>
-    {f'<span class="pill" style="background:#455a64">Supply/demand: {escape(assess["fundamental_balance"]["label"])}</span>' if assess.get('fundamental_balance', {}).get('present') else ''}
+    <span class="pill" style="background:{bias_color}">{escape(s['pill_bias'].format(value=bias_display))}</span>
+    <span class="pill" style="background:#37474f">{escape(s['pill_confidence'].format(value=conf_display))}</span>
+    {balance_pill}
   </div>
 </header>
 
-<h2>Market State &mdash; Evidence</h2>
+<h2>{escape(s['sec_evidence'])}</h2>
 <div class="grid facts">{fact_cards}</div>
 
-<h2>Narrative &mdash; Why</h2>
+<h2>{escape(s['sec_narrative'])}</h2>
 <div class="grid cols2">
   <div class="card">
-    <h3>Factors aligned with the bias</h3>{_li(assess['supporting'], 'pos')}
-    <h3 style="margin-top:14px">Counteracting factors</h3>{_li(assess['counteracting'], 'neg')}
+    <h3>{escape(s['h_aligned'])}</h3>{_li(assess['supporting'], 'pos', s['none'])}
+    <h3 style="margin-top:14px">{escape(s['h_counter'])}</h3>{_li(assess['counteracting'], 'neg', s['none'])}
   </div>
   <div class="card">
-    <h3>Confidence: {escape(assess['confidence'])}</h3>
-    {_li(assess['confidence_up'], 'pos')}
-    {_li(assess['confidence_down'], 'neg')}
-    <h3 style="margin-top:14px">What changed</h3>{changes_html}
-    <h3 style="margin-top:14px">Missing inputs</h3>{missing_html}
+    <h3>{escape(s['h_confidence'].format(value=conf_display))}</h3>
+    {_li(assess['confidence_up'], 'pos', s['none'])}
+    {_li(assess['confidence_down'], 'neg', s['none'])}
+    <h3 style="margin-top:14px">{escape(s['h_changed'])}</h3>{changes_html}
+    <h3 style="margin-top:14px">{escape(s['h_missing'])}</h3>{missing_html}
   </div>
 </div>
 
-<h2>Charts &mdash; last 2 years</h2>
+<h2>{escape(s['sec_charts'])}</h2>
 <div class="grid charts">{chart_divs}</div>
 
-<h2>Data Status</h2>
+<h2>{escape(s['sec_status'])}</h2>
 <div class="card">
   <div class="stats" style="margin-bottom:14px">
-    <span><b>{totals['obs']:,}</b> observations</span>
-    <span><b>{totals['raw']:,}</b> raw payloads archived</span>
-    <span><b>{totals['snaps']:,}</b> snapshots</span>
-    <span><b>{totals['issues']:,}</b> quality findings</span>
+    <span><b>{totals['obs']:,}</b> {escape(s['stat_obs'])}</span>
+    <span><b>{totals['raw']:,}</b> {escape(s['stat_raw'])}</span>
+    <span><b>{totals['snaps']:,}</b> {escape(s['stat_snaps'])}</span>
+    <span><b>{totals['issues']:,}</b> {escape(s['stat_issues'])}</span>
   </div>
   <table>
-    <tr><th>Series</th><th>Description</th><th>Source</th><th>Freq</th><th>Last obs</th>
-        <th>Age</th><th>State</th><th># obs</th><th># revisions</th></tr>
+    <tr><th>{escape(s['th_series'])}</th><th>{escape(s['th_description'])}</th>
+        <th>{escape(s['th_source'])}</th><th>{escape(s['th_freq'])}</th>
+        <th>{escape(s['th_last'])}</th><th>{escape(s['th_age'])}</th>
+        <th>{escape(s['th_state'])}</th><th>{escape(s['th_count'])}</th>
+        <th>{escape(s['th_revisions'])}</th></tr>
     {status_rows}
   </table>
 </div>
 
-<h2>Recent Data Quality Findings</h2>
+<h2>{escape(s['sec_quality'])}</h2>
 <div class="card">
   <table>
-    <tr><th>When (UTC)</th><th>Series</th><th>Type</th><th>Detail</th></tr>
+    <tr><th>{escape(s['th_when'])}</th><th>{escape(s['th_series'])}</th>
+        <th>{escape(s['th_type'])}</th><th>{escape(s['th_detail'])}</th></tr>
     {issue_rows}
   </table>
 </div>
 
-<h2>System Capabilities</h2>
+<h2>{escape(s['sec_capabilities'])}</h2>
 <div class="grid caps">{cap_cards}</div>
 
 <footer>
-  Every claim on this panel is derived from a stored series and observation date.
-  This is analytical state description, not a trade recommendation.
-  See docs/PROJECT_MASTER_DOCUMENT.md and docs/adr/ for design decisions.
+  {escape(s['footer'])}
 </footer>
 
 <script>
@@ -388,8 +390,15 @@ for (const c of CHARTS) {{
 
 def generate(conn: sqlite3.Connection, snapshot: dict[str, Any],
              assessment: dict[str, Any], changes: list[str],
-             out_path: Path) -> Path:
+             out_dir: Path, langs: list[str] | None = None) -> dict[str, Path]:
+    """Write dashboard HTML for each requested language. Returns {lang: path}."""
+    langs = langs or ["en", "fa"]
     ctx = collect_context(conn, snapshot, assessment, changes)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(render_html(ctx), encoding="utf-8")
-    return out_path
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written: dict[str, Path] = {}
+    for lang in langs:
+        name = "dashboard.html" if lang == "en" else f"dashboard-{lang}.html"
+        path = out_dir / name
+        path.write_text(render_html(ctx, lang=lang), encoding="utf-8")
+        written[lang] = path
+    return written

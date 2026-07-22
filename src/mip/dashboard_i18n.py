@@ -1,0 +1,329 @@
+"""Dashboard UI strings (English + Persian).
+
+Only titles and short descriptions are localized. Numbers, dates, series IDs,
+units, and analytical detail lines stay language-neutral / English so values
+remain unambiguous for professional use.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# Section chrome, pills, table headers, empty states, footer.
+UI: dict[str, dict[str, str]] = {
+    "en": {
+        "page_title": "Market Intelligence Platform - {asset}",
+        "h1": "Market Intelligence Platform — {asset} Crude Oil",
+        "subtitle": "Snapshot as of {as_of} · generated {generated} · sources: {sources}",
+        "pill_bias": "Bias: {value}",
+        "pill_confidence": "Confidence: {value}",
+        "pill_balance": "Supply/demand: {value}",
+        "sec_evidence": "Market State — Evidence",
+        "sec_narrative": "Narrative — Why",
+        "sec_charts": "Charts — last 2 years",
+        "sec_status": "Data Status",
+        "sec_quality": "Recent Data Quality Findings",
+        "sec_capabilities": "System Capabilities",
+        "h_aligned": "Factors aligned with the bias",
+        "h_counter": "Counteracting factors",
+        "h_confidence": "Confidence: {value}",
+        "h_changed": "What changed",
+        "h_missing": "Missing inputs",
+        "none": "None.",
+        "no_data": "No data ingested for this series yet.",
+        "no_issues": "No issues recorded.",
+        "stat_obs": "observations",
+        "stat_raw": "raw payloads archived",
+        "stat_snaps": "snapshots",
+        "stat_issues": "quality findings",
+        "th_series": "Series",
+        "th_description": "Description",
+        "th_source": "Source",
+        "th_freq": "Freq",
+        "th_last": "Last obs",
+        "th_age": "Age",
+        "th_state": "State",
+        "th_count": "# obs",
+        "th_revisions": "# revisions",
+        "th_when": "When (UTC)",
+        "th_type": "Type",
+        "th_detail": "Detail",
+        "fact_meta": "series: {series_id} · as of {as_of}",
+        "footer": (
+            "Every claim on this panel is derived from a stored series and observation date. "
+            "This is analytical state description, not a trade recommendation. "
+            "See docs/PROJECT_MASTER_DOCUMENT.md and docs/adr/ for design decisions."
+        ),
+        "chart_close": "Close",
+        "chart_ma20": "MA20",
+        "chart_ma50": "MA50",
+    },
+    "fa": {
+        "page_title": "پلتفرم هوش بازار - {asset}",
+        "h1": "پلتفرم هوش بازار — نفت خام {asset}",
+        "subtitle": "اسنپ‌شات در تاریخ {as_of} · تولیدشده در {generated} · منابع: {sources}",
+        "pill_bias": "سوگیری: {value}",
+        "pill_confidence": "اطمینان: {value}",
+        "pill_balance": "عرضه/تقاضا: {value}",
+        "sec_evidence": "وضعیت بازار — شواهد",
+        "sec_narrative": "روایت — چرا",
+        "sec_charts": "نمودارها — دو سال اخیر",
+        "sec_status": "وضعیت داده‌ها",
+        "sec_quality": "یافته‌های اخیر کیفیت داده",
+        "sec_capabilities": "قابلیت‌های سیستم",
+        "h_aligned": "عوامل هم‌جهت با سوگیری",
+        "h_counter": "عوامل مخالف",
+        "h_confidence": "اطمینان: {value}",
+        "h_changed": "چه چیزی تغییر کرده",
+        "h_missing": "ورودی‌های غایب",
+        "none": "موردی نیست.",
+        "no_data": "هنوز داده‌ای برای این سری وارد نشده است.",
+        "no_issues": "یافته‌ای ثبت نشده است.",
+        "stat_obs": "مشاهده",
+        "stat_raw": "پاسخ خام آرشیو شده",
+        "stat_snaps": "اسنپ‌شات",
+        "stat_issues": "یافته کیفیت",
+        "th_series": "سری",
+        "th_description": "توضیح",
+        "th_source": "منبع",
+        "th_freq": "تناوب",
+        "th_last": "آخرین مشاهده",
+        "th_age": "سن",
+        "th_state": "وضعیت",
+        "th_count": "تعداد مشاهده",
+        "th_revisions": "تعداد بازبینی",
+        "th_when": "زمان (UTC)",
+        "th_type": "نوع",
+        "th_detail": "جزئیات",
+        "fact_meta": "سری: {series_id} · در تاریخ {as_of}",
+        "footer": (
+            "هر ادعا در این پنل از یک سری ذخیره‌شده و تاریخ مشاهده مشتق شده است. "
+            "این توصیف تحلیلی وضعیت است، نه توصیه معاملاتی. "
+            "برای تصمیم‌های طراحی به docs/PROJECT_MASTER_DOCUMENT.md و docs/adr/ مراجعه کنید."
+        ),
+        "chart_close": "Close",
+        "chart_ma20": "MA20",
+        "chart_ma50": "MA50",
+    },
+}
+
+# Analytical title values (bias / confidence / balance) — display only.
+BIAS: dict[str, str] = {
+    "bullish": "صعودی",
+    "moderately bullish": "نسبتاً صعودی",
+    "neutral / mixed": "خنثی / مختلط",
+    "moderately bearish": "نسبتاً نزولی",
+    "bearish": "نزولی",
+    "unknown (insufficient data)": "نامشخص (داده ناکافی)",
+}
+
+CONFIDENCE: dict[str, str] = {
+    "Low": "پایین",
+    "Medium-Low": "نسبتاً پایین",
+    "Medium": "متوسط",
+    "High": "بالا",
+}
+
+BALANCE: dict[str, str] = {
+    "tightening": "در حال تنگ‌شدن",
+    "loosening": "در حال شل‌شدن",
+    "balanced / mixed": "متعادل / مختلط",
+    "unknown (no fundamental data)": "نامشخص (بدون داده بنیادی)",
+}
+
+STATE: dict[str, str] = {
+    "ok": "سالم",
+    "stale": "کهنه",
+    "missing": "غایب",
+    "STALE": "کهنه",
+}
+
+# Fact card titles by fact id (detail lines stay English).
+FACT_LABEL: dict[str, str] = {
+    "price_trend": "روند قیمت",
+    "realized_vol": "نوسان تحقق‌یافته",
+    "implied_vol": "نوسان ضمنی (OVX)",
+    "inventories": "موجودی تجاری نفت خام آمریکا",
+    "cushing": "موجودی کوشینگ (نقطه تحویل WTI)",
+    "spr": "ذخایر استراتژیک نفت (SPR)",
+    "product_stocks": "موجودی فرآورده‌های پالایشی (بنزین + دیزل)",
+    "us_production": "تولید نفت خام آمریکا",
+    "opec_production": "تولید نفت خام اوپک (EIA STEO)",
+    "refinery_util": "ضریب بهره‌برداری پالایشگاه",
+    "net_imports": "خالص واردات نفت خام آمریکا",
+    "dollar": "دلار آمریکا (شاخص گسترده)",
+    "rates": "نرخ بهره فدرال",
+    "positioning": "خالص پوزیشن Managed Money",
+}
+
+# Chart titles by chart id.
+CHART_TITLE: dict[str, str] = {
+    "price": "قرارداد ماه اول WTI (CL=F) با میانگین‌های ۲۰ و ۵۰ روزه",
+    "wti_vol_ovx": "نوسان ضمنی (OVX)",
+    "wti_inventory_us_commercial": "موجودی تجاری نفت خام آمریکا",
+    "wti_inventory_cushing": "موجودی کوشینگ (نقطه تحویل WTI)",
+    "wti_inventory_spr": "ذخایر استراتژیک نفت (SPR)",
+    "wti_inventory_gasoline": "موجودی بنزین آمریکا",
+    "wti_inventory_distillate": "موجودی دیزل آمریکا",
+    "wti_supply_us_production": "تولید نفت خام آمریکا",
+    "wti_supply_opec_production": "تولید نفت خام اوپک (EIA STEO)",
+    "wti_supply_refinery_util": "ضریب بهره‌برداری پالایشگاه",
+    "wti_trade_imports": "واردات نفت خام آمریکا",
+    "wti_trade_exports": "صادرات نفت خام آمریکا",
+    "wti_positioning_mm_net": "خالص پوزیشن Managed Money",
+    "wti_positioning_open_interest": "Open Interest (فیوچرز WTI)",
+    "macro_usd_broad": "شاخص گسترده دلار آمریکا",
+    "macro_rates_fedfunds": "نرخ موثر فدرال فاندز",
+    "wti_price_spot": "قیمت اسپات WTI، کوشینگ (کنترل متقابل)",
+}
+
+# Series description column in the status table.
+SERIES_DESC: dict[str, str] = {
+    "wti.price.open": "قرارداد ماه اول WTI، قیمت باز",
+    "wti.price.high": "قرارداد ماه اول WTI، بالاترین",
+    "wti.price.low": "قرارداد ماه اول WTI، پایین‌ترین",
+    "wti.price.close": "قرارداد ماه اول WTI، قیمت پایانی",
+    "wti.price.volume": "قرارداد ماه اول WTI، حجم",
+    "wti.vol.ovx": "شاخص نوسان ضمنی نفت خام CBOE",
+    "wti.price.spot": "قیمت اسپات WTI، کوشینگ (کنترل متقابل در برابر فیوچرز)",
+    "macro.usd.broad": "شاخص گسترده دلار آمریکا",
+    "macro.rates.fedfunds": "نرخ موثر فدرال فاندز",
+    "wti.inventory.us_commercial": "موجودی تجاری نفت خام آمریکا بدون SPR",
+    "wti.inventory.cushing": "موجودی نفت خام کوشینگ، اوکلاهما (نقطه تحویل WTI)",
+    "wti.inventory.spr": "ذخایر استراتژیک نفت خام آمریکا",
+    "wti.inventory.gasoline": "کل موجودی بنزین موتوری آمریکا (شاخص تقاضا)",
+    "wti.inventory.distillate": "موجودی سوخت دیزل آمریکا (شاخص تقاضا)",
+    "wti.supply.us_production": "تولید میدان نفت خام آمریکا (برآورد هفتگی)",
+    "wti.supply.refinery_util": "درصد بهره‌برداری پالایشگاه‌های آمریکا",
+    "wti.trade.imports": "واردات نفت خام آمریکا",
+    "wti.trade.exports": "صادرات نفت خام آمریکا",
+    "wti.supply.opec_production": "تولید نفت خام اوپک (EIA STEO، فقط تاریخچه)",
+    "wti.positioning.mm_net": "خالص پوزیشن Managed Money، WTI",
+    "wti.positioning.open_interest": "کل Open Interest، WTI",
+}
+
+CAPABILITIES_EN: list[tuple[str, str]] = [
+    ("Connector-based ingestion",
+     "Independent connectors for Yahoo Finance, EIA, FRED and CFTC COT (official API with "
+     "validated mirror fallback). Providers are replaceable without touching the core (ADR-0008/0009)."),
+    ("Revision-aware storage",
+     "Append-only observations: provider revisions never overwrite history, so "
+     "\"what did we know last week?\" stays answerable. Raw payloads archived for re-processing."),
+    ("Data quality as visible data",
+     "Freshness bounds per series, futures-vs-spot cross-check, jump detection. Failures "
+     "surface in the narrative and this panel - never silent log lines."),
+    ("Explainable market narrative",
+     "Rule-based bias with supporting AND counteracting evidence; every claim traceable "
+     "to a stored series and observation date. No black-box scores (ADR-0004)."),
+    ("Qualitative confidence",
+     "Low / Medium / High with explicit reasons that raise or lower it. Numeric scores "
+     "deferred until a real model backs them (ADR-0006)."),
+    ("Change detection",
+     "Each narrative is built from a point-in-time snapshot and compared with the previous "
+     "one to answer: what changed?"),
+    ("Asset-agnostic core",
+     "WTI is configuration, not code. The Series/Observation/Event model contains nothing "
+     "oil-specific (ADR-0003)."),
+]
+
+CAPABILITIES_FA: list[tuple[str, str]] = [
+    ("ورود داده مبتنی بر کانکتور",
+     "کانکتورهای مستقل برای Yahoo Finance، EIA، FRED و CFTC COT "
+     "(API رسمی با پشتیبان Mirror اعتبارسنجی‌شده). منابع بدون تغییر هسته قابل تعویض‌اند "
+     "(ADR-0008/0009)."),
+    ("ذخیره‌سازی آگاه از بازبینی",
+     "مشاهده‌ها فقط افزودنی‌اند: بازبینی‌های ارائه‌دهنده تاریخچه را بازنویسی نمی‌کنند، "
+     "پس «هفته‌ی پیش چه می‌دانستیم؟» قابل پاسخ است. پاسخ‌های خام برای پردازش مجدد آرشیو می‌شوند."),
+    ("کیفیت داده به‌عنوان داده قابل‌مشاهده",
+     "حد تازگی برای هر سری، کنترل متقابل فیوچرز در برابر اسپات، تشخیص جهش. "
+     "خطاها در روایت و این پنل دیده می‌شوند — نه فقط در لاگ."),
+    ("روایت توضیح‌پذیر بازار",
+     "سوگیری قاعده‌محور با شواهد موافق و مخالف؛ هر ادعا به یک سری و تاریخ مشاهده "
+     "قابل ردیابی است. بدون امتیاز جعبه سیاه (ADR-0004)."),
+    ("اطمینان کیفی",
+     "پایین / متوسط / بالا با دلایل صریح که آن را بالا یا پایین می‌برند. "
+     "امتیاز عددی تا وقتی مدل واقعی نداشته باشیم به تعویق افتاده است (ADR-0006)."),
+    ("تشخیص تغییر",
+     "هر روایت از یک اسنپ‌شات نقطه‌ای ساخته می‌شود و با قبلی مقایسه می‌شود "
+     "تا به این سؤال پاسخ دهد: چه چیزی تغییر کرده؟"),
+    ("هسته مستقل از دارایی",
+     "WTI پیکربندی است، نه کد. مدل Series/Observation/Event چیزی نفت‌ویژه ندارد "
+     "(ADR-0003)."),
+]
+
+
+def ui(lang: str) -> dict[str, str]:
+    return UI.get(lang, UI["en"])
+
+
+def t_bias(value: str, lang: str) -> str:
+    if lang != "fa":
+        return value
+    return BIAS.get(value, value)
+
+
+def t_confidence(value: str, lang: str) -> str:
+    if lang != "fa":
+        return value
+    return CONFIDENCE.get(value, value)
+
+
+def t_balance(value: str, lang: str) -> str:
+    if lang != "fa":
+        return value
+    return BALANCE.get(value, value)
+
+
+def t_state(value: str, lang: str) -> str:
+    if lang != "fa":
+        return value.upper() if value in {"ok", "stale", "missing"} else value
+    return STATE.get(value, STATE.get(value.lower(), value))
+
+
+def t_fact_label(fact_id: str, english: str, lang: str) -> str:
+    if lang != "fa":
+        return english
+    return FACT_LABEL.get(fact_id, english)
+
+
+def t_chart_title(chart_id: str, english: str, lang: str) -> str:
+    if lang != "fa":
+        return english
+    return CHART_TITLE.get(chart_id, english)
+
+
+def t_series_desc(series_id: str, english: str, lang: str) -> str:
+    if lang != "fa":
+        return english
+    return SERIES_DESC.get(series_id, english)
+
+
+def capabilities(lang: str) -> list[tuple[str, str]]:
+    return CAPABILITIES_FA if lang == "fa" else CAPABILITIES_EN
+
+
+def localize_charts(charts: list[dict[str, Any]], lang: str) -> list[dict[str, Any]]:
+    """Return a shallow copy of chart configs with localized titles/labels only."""
+    if lang == "en":
+        return charts
+    strings = ui(lang)
+    out = []
+    for c in charts:
+        cc = dict(c)
+        cc["title"] = t_chart_title(c["id"], c["title"], lang)
+        if c.get("datasets"):
+            datasets = []
+            for d in c["datasets"]:
+                dd = dict(d)
+                if d["label"] == "Close":
+                    dd["label"] = strings["chart_close"]
+                elif d["label"] == "MA20":
+                    dd["label"] = strings["chart_ma20"]
+                elif d["label"] == "MA50":
+                    dd["label"] = strings["chart_ma50"]
+                else:
+                    dd["label"] = cc["title"]
+                datasets.append(dd)
+            cc["datasets"] = datasets
+        out.append(cc)
+    return out

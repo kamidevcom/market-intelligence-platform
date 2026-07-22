@@ -41,7 +41,7 @@ End-to-end path: **ingest → normalize → quality checks → market-state snap
 | Positioning | CFTC COT managed-money net + open interest (official API + validated mirror fallback) |
 | Storage | SQLite: append-only observations, revision flags, raw payloads, snapshots |
 | Intelligence | Rule-based bias with supporting **and** counteracting evidence; structured supply/demand balance (tightening / loosening / mixed) with capped contribution to the composite; qualitative confidence (Low–High) with reasons; change detection vs prior snapshot |
-| UI | CLI (`mip narrative`) + self-contained HTML dashboard (`mip dashboard`) |
+| UI | CLI (`mip narrative`) + self-contained HTML dashboards (`mip dashboard` → English + Persian titles) |
 
 **Deliberately deferred:** news/geopolitics, full futures curve, OPEC+ meeting-event log, multi-asset expansion, LLM narrative generation, production web framework.
 
@@ -124,7 +124,7 @@ On Linux/macOS, activate the venv and run `mip …` the same way after `pip inst
 | `mip ingest` | Fetch / update all connectors (idempotent) |
 | `mip status` | Per-series freshness |
 | `mip narrative` | Print explainable market state to the terminal |
-| `mip dashboard` | Write `reports/dashboard.html` and open it |
+| `mip dashboard` | Write `reports/dashboard.html` (EN) and `reports/dashboard-fa.html` (FA titles); optional `--lang en\|fa\|both` |
 
 ---
 

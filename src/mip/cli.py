@@ -115,13 +115,18 @@ def cmd_dashboard(args) -> int:
 
     conn = _open()
     snap, assessment, changes = _build_state(conn)
-    out = dashboard.generate(conn, snap, assessment, changes,
-                             Path.cwd() / "reports" / "dashboard.html")
+    langs = ["en", "fa"] if args.lang == "both" else [args.lang]
+    written = dashboard.generate(
+        conn, snap, assessment, changes,
+        Path.cwd() / "reports", langs=langs,
+    )
     conn.close()
-    print(f"Dashboard written to {out}")
+    for lang, path in written.items():
+        print(f"Dashboard ({lang}) written to {path}")
     if not args.no_open:
         import webbrowser
-        webbrowser.open(out.as_uri())
+        open_lang = "fa" if args.lang == "fa" else "en"
+        webbrowser.open(written[open_lang].as_uri())
     return 0
 
 
@@ -143,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_dash = sub.add_parser("dashboard", help="render the HTML panel (reports/dashboard.html)")
     p_dash.add_argument("--no-open", action="store_true", help="do not open the browser")
+    p_dash.add_argument("--lang", choices=["en", "fa", "both"], default="both",
+                        help="panel language: en, fa, or both (default: both)")
 
     args = parser.parse_args(argv)
     handler = {"init": cmd_init, "ingest": cmd_ingest,
