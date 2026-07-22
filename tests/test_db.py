@@ -53,3 +53,41 @@ def test_series_frame_sorted_by_date(conn):
     ])
     frame = db.series_frame(conn, sid)
     assert list(frame.values) == [79.0, 80.0, 81.0]
+
+
+def test_migration_is_idempotent(tmp_path):
+    """init_db can run repeatedly, including on a pre-assessment_json database."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    # Old-shape snapshots table (before the assessment_json column existed).
+    conn.execute("CREATE TABLE snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                 "created_at TEXT NOT NULL, asset TEXT NOT NULL, "
+                 "facts_json TEXT NOT NULL)")
+    conn.execute("INSERT INTO snapshots (created_at, asset, facts_json) "
+                 "VALUES ('2026-07-01T00:00:00Z', 'WTI', '{}')")
+    conn.commit()
+
+    db.init_db(conn)  # migrates
+    db.init_db(conn)  # and is safe to run again
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(snapshots)")}
+    assert "assessment_json" in cols
+    # Pre-migration rows survive and read back with a null assessment.
+    rows = db.recent_snapshots(conn, "WTI", n=5)
+    assert rows[0]["assessment"] is None
+    conn.close()
+
+
+def test_snapshot_assessment_round_trip_and_history(conn):
+    facts = {"facts": [], "as_of": "2026-07-22"}
+    db.save_snapshot(conn, "WTI", facts)  # no assessment (e.g. legacy caller)
+    db.save_snapshot(conn, "WTI", facts, {"bias": "bullish", "confidence": "Medium"})
+    db.save_snapshot(conn, "WTI", facts, {"bias": "neutral / mixed", "confidence": "Low"})
+
+    latest = db.recent_snapshots(conn, "WTI", n=1)[0]
+    assert latest["assessment"]["bias"] == "neutral / mixed"
+
+    # History: one row per day (latest wins), assessment-less snapshots excluded.
+    history = db.snapshot_history(conn, "WTI")
+    assert len(history) == 1
+    assert history[0]["assessment"]["bias"] == "neutral / mixed"

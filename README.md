@@ -1,6 +1,6 @@
 # Market Intelligence Platform
 
-**Status:** Phase 2 delivered (fundamental depth live)  
+**Status:** Phase 2 delivered (fundamental depth + analytical deepening live)  
 **Primary market:** Crude Oil — WTI (CL)  
 **Architecture:** Oil-focused domain expertise, asset-agnostic core  
 **Stack:** Python 3.13 · SQLite · CLI + static HTML dashboard  
@@ -35,15 +35,18 @@ End-to-end path: **ingest → normalize → quality checks → market-state snap
 
 | Layer | Implementation |
 |---|---|
-| Market data | WTI front-month OHLCV (`CL=F`), oil implied vol (`^OVX`) via Yahoo Finance |
+| Market data | WTI front-month OHLCV (`CL=F`), oil implied vol (`^OVX`), second-month contract (computed ticker, ADR-0012) via Yahoo Finance |
+| Market structure | M1−M2 calendar spread → contango/backwardation fact with trend, history percentile, and spot-basis detail |
 | Fundamentals | Full EIA weekly set: commercial crude, Cushing, SPR, gasoline/distillate stocks, US production, refinery utilization, imports/exports — plus monthly OPEC production (EIA STEO, history only) |
+| Seasonal analytics | Stock levels normalized against 5-year same-calendar-week averages/ranges (11-year EIA lookback); direction comes from seasonal deviation, not raw weekly deltas |
 | Macro | Broad USD index, fed funds; WTI spot as futures cross-check via FRED |
 | Positioning | CFTC COT managed-money net + open interest (official API + validated mirror fallback) |
-| Storage | SQLite: append-only observations, revision flags, raw payloads, snapshots |
-| Intelligence | Rule-based bias with supporting **and** counteracting evidence; structured supply/demand balance (tightening / loosening / mixed) with capped contribution to the composite; qualitative confidence (Low–High) with reasons; change detection vs prior snapshot |
-| UI | CLI (`mip narrative`) + self-contained HTML dashboards (`mip dashboard` → English + Persian titles) |
+| Storage | SQLite: append-only observations, revision flags, raw payloads, snapshots **with their assessments** (bias history is queryable data) |
+| Intelligence | Rule-based bias with supporting **and** counteracting evidence, ranked by a transparent strength measure (percentile extremity / seasonal deviation); structured supply/demand balance (tightening / loosening / mixed) with capped contribution to the composite; qualitative confidence (Low–High) with explicit reasons incl. named signal conflicts; change detection vs prior snapshot |
+| History | `mip history`: how bias / confidence / balance evolved, with the direction flips that drove each transition |
+| UI | CLI (`mip narrative`, `mip history`) + self-contained HTML dashboards (`mip dashboard` → English + Persian titles) with Market Overview, ranked drivers, bias-evolution timeline, and 5-year seasonal bands on inventory charts |
 
-**Deliberately deferred:** news/geopolitics, full futures curve, OPEC+ meeting-event log, multi-asset expansion, LLM narrative generation, production web framework.
+**Deliberately deferred:** news/geopolitics, full futures curve (M1−M12), OPEC+ meeting-event log, multi-asset expansion, LLM narrative generation, production web framework.
 
 ---
 
@@ -86,8 +89,9 @@ market-intelligence-platform/
 │   ├── connectors/                    ← one module per external provider
 │   ├── db.py · schema.sql             ← storage (Postgres migration path isolated here)
 │   ├── quality.py · snapshot.py       ← checks + derived facts
+│   ├── analytics.py                   ← pure math: seasonal context, calendar spread
 │   ├── narrative.py · dashboard.py    ← explainable output
-│   └── cli.py                         ← mip init | ingest | status | narrative | dashboard
+│   └── cli.py                         ← mip init | ingest | status | narrative | history | dashboard
 ├── tests/                             ← unit tests (no network required for core logic)
 ├── scripts/check_apis.py              ← provider connectivity smoke test
 └── .env.example                       ← free API keys (never commit .env)
@@ -124,6 +128,7 @@ On Linux/macOS, activate the venv and run `mip …` the same way after `pip inst
 | `mip ingest` | Fetch / update all connectors (idempotent) |
 | `mip status` | Per-series freshness |
 | `mip narrative` | Print explainable market state to the terminal |
+| `mip history` | Chronological bias / confidence / balance evolution with transition reasons |
 | `mip dashboard` | Write `reports/dashboard.html` (EN) and `reports/dashboard-fa.html` (FA titles); optional `--lang en\|fa\|both` |
 
 ---
@@ -160,8 +165,8 @@ Everything in this repository is written in **English** so it can be used direct
 |---|---|---|
 | 0 | Product definition + data architecture | Done |
 | 1 | Vertical slice: data → narrative → dashboard | Done |
-| 2 | Fundamental depth (full EIA, OPEC+) | **Done** |
-| 3 | Macro depth (China, broader FRED) | Next |
+| 2 | Fundamental depth (full EIA, OPEC+) + analytical deepening (seasonality, market structure, bias history, driver ranking) | **Done** |
+| 3 | Macro depth — slim, China-focused (PMI, crude imports, recession indicators); broad macro stays out by design | Next |
 | 4 | News & geopolitical intelligence | Planned |
 | 5–6 | Unified analytics + full intelligence engine | Planned |
 | 7 | Professional web dashboard | Planned |
@@ -178,7 +183,7 @@ Full detail: [Project Master Document §25](docs/PROJECT_MASTER_DOCUMENT.md).
 .\.venv\Scripts\python -m pytest tests -q
 ```
 
-Core narrative assessment, change detection, and revision-aware storage are covered without live network calls.
+Core narrative assessment, driver ranking, seasonal math, calendar-spread analytics, change detection, snapshot history, schema migration, and revision-aware storage are covered without live network calls.
 
 ---
 

@@ -40,9 +40,10 @@ Notes:
 
 > Implementation finding (2026-07-22): `publicreporting.cftc.gov` and `cftc.gov` are unreachable from some networks (403 / DNS failure — geo-blocking; confirmed reachable through a VPN from the same machine). The connector therefore tries the official Socrata API first and falls back to a free mirror of the official CFTC files (xoomar.com), parsing the raw disaggregated column layout and validating every row against the COT open-interest identity before accepting it. `scripts/check_apis.py` tests all provider endpoints at any time.
 | Open interest (total) | Included in COT rows; also on `CL=F` | Free | Free | Weekly / daily | — |
-| Full futures curve (individual contract months) | **Open decision** — no stable free source. Candidates: Yahoo per-contract tickers (`CLX26.NYM`, fragile), paid APIs, broker data | — | — | Daily | — |
+| Second-month WTI contract (`wti.price.m2_close`) | Yahoo Finance, ticker computed per run (`CL{monthCode}{yy}.NYM`) — **decided, ADR-0012** | Unofficial public API, no key | Free | Daily | Rolling series, accumulates from first ingest (bounded ≤45-day fetch window per run) |
+| Full futures curve (M1–M12) | **Open decision** — no stable free source. Candidates: paid APIs, broker data | — | — | Daily | — |
 
-The curve (contango/backwardation) is analytically valuable but has no reliable free source. Phase 1-2 proxy: the spot-vs-front-month spread and calendar spread between the two nearest Yahoo contracts. Full curve sourcing is deferred (see Section 6).
+Contango/backwardation is covered by the **M1−M2 calendar spread** (ADR-0012): the second-month contract ticker is computed inside the Yahoo connector with roll handling (front contract assumed rolled after the ~21st), stored as one rolling series, and the derived `market_structure` fact (spread, structure label, 20-session trend, history percentile, spot-basis detail) enters the narrative as a full market signal. Full-curve analytics remain deferred until a real curve source is justified.
 
 ### 1.3 US Energy Fundamentals (Phase 1 subset, Phase 2 full)
 
@@ -60,6 +61,8 @@ Source: **EIA Open Data API v2** — official, free API key, generous rate limit
 | OPEC crude production (monthly, history only) | `COPR_OPEC` (`steo`) | 2 | Live (ADR-0011) |
 
 All series IDs above were verified against the live API on 2026-07-22 (`scripts/verify_eia_series.py`). API quirks: parameters use PHP-style brackets (`facets[series][]=...`); JSON-encoded params are silently rejected with HTTP 403; the STEO route facets on `seriesId` instead of `series`; STEO contains forecast months, which are excluded at ingest so stored observations remain historical facts.
+
+**Lookback:** EIA series are ingested with an ~11-year first-fetch window (`SOURCE_LOOKBACK_DAYS` in `config.py`) so that every weekly stock fact can be normalized against a full 5-year seasonal baseline (same-calendar-week average/min/max of prior years). Market/macro dailies keep the default 5-year window. If a series' stored history starts later than the configured lookback, the next ingest backfills it automatically (the append-only store absorbs the overlap).
 
 ### 1.4 Macro (Phase 1 subset, Phase 3 full)
 
@@ -108,7 +111,9 @@ This is the most expensive/limited data category — as anticipated, it stays in
 
 **Decided now (ADR-0009):** Phase 1 runs on exactly four connectors — `yfinance` (CL=F, ^OVX), EIA API v2, FRED, CFTC COT (Socrata). All free; two require free registered keys (EIA, FRED).
 
-**Open (decided at the phase that needs them):** futures curve source, OPEC+ numbers source, China source, news provider, geopolitical event methodology. Also still open per the master document: database, tech stack, LLM approach.
+**Decided since (ADR-0011, ADR-0012):** OPEC production via EIA STEO (history only); market structure via a computed second-month Yahoo ticker (M1−M2 calendar spread).
+
+**Open (decided at the phase that needs them):** full futures curve source, China source, news provider, geopolitical event methodology. Also still open per the master document: web framework, frontend, LLM approach.
 
 ---
 
@@ -179,7 +184,7 @@ flowchart TD
     derived --> state --> changes --> narrative
 ```
 
-The Phase 1 narrative is built from a **market state snapshot**: for each input (price trend, realized/implied volatility, weekly inventory change vs. expectations-free baseline, dollar direction, rate direction), a small set of derived facts with their values, direction, and magnitude vs. history. The narrative generator (rule-based first; LLM optional later) consumes only the snapshot plus the previous snapshot — which is what makes "what changed?" answerable and every claim traceable to a series and timestamp.
+The narrative is built from a **market state snapshot**: for each input, a derived fact with its value, direction, and magnitude vs. history. Stock facts are **seasonally normalized** — direction comes from the deviation vs. the same-calendar-week 5-year average, not the raw weekly delta (a draw in draw season is not news; the deviation from the seasonal norm is). Futures structure (M1−M2 spread) is a first-class market signal. The narrative generator (rule-based first; LLM optional later) consumes only the snapshot plus the previous snapshot — which is what makes "what changed?" answerable and every claim traceable to a series and timestamp. Each assessment (bias, ranked drivers, confidence with reasons) is stored with its snapshot, so the evolution of the market view is itself queryable history (`mip history`, dashboard bias-evolution timeline).
 
 ---
 

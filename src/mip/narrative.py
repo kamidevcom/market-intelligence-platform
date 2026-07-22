@@ -11,9 +11,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from .config import SERIES_BY_ID
+
 # How each fact's direction maps to an oil-price signal: +1 bullish, -1 bearish.
 SIGNAL_MAP: dict[str, dict[str, int]] = {
     "price_trend": {"up": +1, "down": -1, "flat": 0},
+    "market_structure": {"up": +1, "down": -1, "flat": 0},  # backwardation vs contango
     "dollar": {"up": -1, "down": +1, "flat": 0},
     "rates": {"up": -1, "down": +1, "flat": 0},
     "positioning": {"up": +1, "down": -1, "flat": 0},   # MM adding longs vs cutting
@@ -56,6 +59,28 @@ def _bias_label(score: int) -> str:
     return "bearish"
 
 
+def _strength(fact: dict[str, Any]) -> tuple[float, str]:
+    """Transparent 0..1 strength of a directional fact, with its basis.
+
+    Uses only data already on the fact: percentile extremity and/or seasonal
+    deviation magnitude. Facts without either get a low default so measured
+    extremes always outrank unmeasured directions.
+    """
+    measures: list[tuple[float, str]] = []
+    pct = fact.get("percentile")
+    if pct is not None:
+        measures.append((abs(pct - 50) / 50, f"{pct:.0f}th percentile"))
+    seasonal = fact.get("seasonal")
+    if seasonal is not None:
+        dev = seasonal["deviation_pct"]
+        # 10% away from the seasonal norm saturates the scale.
+        measures.append((min(abs(dev) / 10, 1.0),
+                         f"{abs(dev):.1f}% vs seasonal norm"))
+    if not measures:
+        return 0.25, "direction only (no magnitude measure)"
+    return max(measures)
+
+
 def _fundamental_balance(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Structured supply/demand assessment from the fundamental facts.
 
@@ -82,22 +107,36 @@ def _fundamental_balance(snapshot: dict[str, Any]) -> dict[str, Any]:
             "contribution": contribution}
 
 
+# Core signals whose disagreement is worth naming explicitly in confidence.
+CORE_SIGNALS = ("price_trend", "market_structure", "inventories", "positioning")
+
+
 def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """Structured assessment: bias, factors, fundamental balance, confidence."""
+    """Structured assessment: bias, ranked drivers, fundamental balance, confidence."""
     facts = {f["id"]: f for f in snapshot["facts"]}
-    supporting: list[str] = []
-    counteracting: list[str] = []
+    bullish: list[dict[str, Any]] = []
+    bearish: list[dict[str, Any]] = []
     score = 0
 
     for fact in snapshot["facts"]:
         sig = _signal(fact)
         if fact["id"] in SIGNAL_MAP:
             score += sig  # fundamentals contribute via the capped balance below
-        line = fact["detail"] + (" [STALE DATA]" if fact.get("stale") else "")
-        if sig > 0:
-            supporting.append(line)
-        elif sig < 0:
-            counteracting.append(line)
+        if sig == 0:
+            continue
+        strength, basis = _strength(fact)
+        driver = {
+            "id": fact["id"],
+            "label": fact["label"],
+            "detail": fact["detail"] + (" [STALE DATA]" if fact.get("stale") else ""),
+            "strength": round(strength, 3),
+            "strength_basis": basis,
+        }
+        (bullish if sig > 0 else bearish).append(driver)
+
+    # Driver ranking: strongest evidence first, on a transparent measure.
+    bullish.sort(key=lambda d: d["strength"], reverse=True)
+    bearish.sort(key=lambda d: d["strength"], reverse=True)
 
     balance = _fundamental_balance(snapshot)
     score += balance["contribution"]
@@ -106,8 +145,8 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
                    if (f["id"] in SIGNAL_MAP or f["id"] in FUNDAMENTAL_MAP)
                    and not f.get("stale")]
     bias = _bias_label(score) if directional else "unknown (insufficient data)"
-    if score < 0:
-        supporting, counteracting = counteracting, supporting  # supporting = aligned with bias
+    aligned_drivers, opposing_drivers = (
+        (bearish, bullish) if score < 0 else (bullish, bearish))
 
     # --- Qualitative confidence with explicit reasons (ADR-0006) -----------
     conf_down: list[str] = []
@@ -119,11 +158,51 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
     elif n_signals > 0:
         conf_down.append(f"only {n_signals} inputs available for direction")
 
-    aligned = sum(1 for f in directional if _signal(f) != 0 and (_signal(f) > 0) == (score > 0))
-    conflicting = sum(1 for f in directional if _signal(f) != 0 and (_signal(f) > 0) != (score > 0))
-    if score != 0 and conflicting == 0 and aligned >= 2:
+    # Freshness: all directional inputs fresh raises confidence.
+    if not snapshot.get("stale_series") and not snapshot.get("missing"):
+        conf_up.append("all configured inputs are present and fresh")
+
+    # Category-level agreement: independent data categories pointing one way.
+    def _category(fact_id: str) -> str:
+        sid = facts[fact_id]["series_id"]
+        sdef = SERIES_BY_ID.get(sid)
+        return sdef.category if sdef else "other"
+
+    if score != 0:
+        cat_votes: dict[str, int] = {}
+        for f in directional:
+            sig = _signal(f)
+            if sig:
+                cat_votes[_category(f["id"])] = cat_votes.get(_category(f["id"]), 0) + sig
+        agreeing = sorted(c for c, v in cat_votes.items() if (v > 0) == (score > 0) and v != 0)
+        if len(agreeing) >= 2:
+            conf_up.append("independent data categories agree on direction: "
+                           + ", ".join(agreeing))
+
+    # Seasonal stock evidence confirming the futures-structure signal.
+    inv, struct = facts.get("inventories"), facts.get("market_structure")
+    if inv and struct and not inv.get("stale") and not struct.get("stale"):
+        s_inv, s_struct = _signal(inv), _signal(struct)
+        if s_inv != 0 and s_inv == s_struct:
+            conf_up.append("seasonal inventory level confirms the futures structure signal")
+        elif s_inv != 0 and s_struct != 0 and s_inv != s_struct:
+            conf_down.append("inventories and futures structure disagree "
+                             f"({inv['direction']} stocks vs {struct['direction']} structure)")
+
+    # Conflicting core signals, named explicitly.
+    core = [(fid, _signal(facts[fid])) for fid in CORE_SIGNALS
+            if fid in facts and _signal(facts[fid]) != 0]
+    for i, (fid_a, sig_a) in enumerate(core):
+        for fid_b, sig_b in core[i + 1:]:
+            if sig_a != sig_b and {fid_a, fid_b} != {"inventories", "market_structure"}:
+                conf_down.append(
+                    f"core signals conflict: {facts[fid_a]['label']} is "
+                    f"{'bullish' if sig_a > 0 else 'bearish'} while "
+                    f"{facts[fid_b]['label']} is {'bullish' if sig_b > 0 else 'bearish'}")
+
+    if score != 0 and not opposing_drivers and len(aligned_drivers) >= 2:
         conf_up.append("no directional evidence contradicts the bias")
-    elif conflicting >= aligned and score != 0:
+    elif score != 0 and len(opposing_drivers) >= len(aligned_drivers):
         conf_down.append("evidence is nearly balanced between bullish and bearish")
 
     for name in snapshot.get("missing", []):
@@ -151,12 +230,72 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
         "bias": bias,
         "score": score,
         "fundamental_balance": balance,
-        "supporting": supporting,
-        "counteracting": counteracting,
+        # Ranked driver objects (strongest first) for the dashboard/analysis.
+        "drivers_bullish": bullish,
+        "drivers_bearish": bearish,
+        # Detail strings aligned with / against the bias (backward-compatible).
+        "supporting": [d["detail"] for d in aligned_drivers],
+        "counteracting": [d["detail"] for d in opposing_drivers],
         "confidence": confidence,
         "confidence_up": conf_up,
         "confidence_down": conf_down,
     }
+
+
+# Qualitative bias labels mapped to -2..+2 for plotting only; the labels stay
+# the analytical output (ADR-0006).
+BIAS_SCALE = {
+    "bullish": 2,
+    "moderately bullish": 1,
+    "neutral / mixed": 0,
+    "moderately bearish": -1,
+    "bearish": -2,
+}
+
+
+def bias_scale(bias: str) -> int | None:
+    return BIAS_SCALE.get(bias)
+
+
+def history_rows(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Chronological view rows from stored snapshots (oldest first).
+
+    Each row: date, bias, bias_scale, confidence, balance, changes (vs the
+    previous stored snapshot: bias/confidence/balance transitions plus the
+    direction flips that drove them).
+    """
+    rows: list[dict[str, Any]] = []
+    prev: dict[str, Any] | None = None
+    for snap in history:
+        a = snap["assessment"]
+        balance = (a.get("fundamental_balance") or {}).get("label", "unknown")
+        changes: list[str] = []
+        if prev is not None:
+            pa = prev["assessment"]
+            if a["bias"] != pa["bias"]:
+                changes.append(f"bias {pa['bias']} -> {a['bias']}")
+            if a["confidence"] != pa["confidence"]:
+                changes.append(f"confidence {pa['confidence']} -> {a['confidence']}")
+            prev_balance = (pa.get("fundamental_balance") or {}).get("label", "unknown")
+            if balance != prev_balance:
+                changes.append(f"balance {prev_balance} -> {balance}")
+            # Direction flips explain the transitions above.
+            prev_facts = {f["id"]: f for f in prev["facts"].get("facts", [])}
+            for fact in snap["facts"].get("facts", []):
+                old = prev_facts.get(fact["id"])
+                if old and fact["direction"] != old["direction"]:
+                    changes.append(f"{fact['label']}: {old['direction']} -> {fact['direction']}")
+        rows.append({
+            "date": snap["created_at"][:10],
+            "created_at": snap["created_at"],
+            "bias": a["bias"],
+            "bias_scale": bias_scale(a["bias"]),
+            "confidence": a["confidence"],
+            "balance": balance,
+            "changes": changes,
+        })
+        prev = snap
+    return rows
 
 
 def diff_snapshots(current: dict[str, Any], previous: dict[str, Any] | None) -> list[str]:

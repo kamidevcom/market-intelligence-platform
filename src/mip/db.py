@@ -30,7 +30,15 @@ def connect(db_path: Path) -> sqlite3.Connection:
 def init_db(conn: sqlite3.Connection) -> None:
     schema = resources.files("mip").joinpath("schema.sql").read_text(encoding="utf-8")
     conn.executescript(schema)
+    _migrate(conn)
     conn.commit()
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Idempotent in-place migrations for databases created by older versions."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(snapshots)")}
+    if "assessment_json" not in cols:
+        conn.execute("ALTER TABLE snapshots ADD COLUMN assessment_json TEXT")
 
 
 def register_series(conn: sqlite3.Connection, series: list[SeriesDef]) -> None:
@@ -107,6 +115,13 @@ def last_ts(conn: sqlite3.Connection, series_id: str) -> str | None:
     return row["m"]
 
 
+def first_ts(conn: sqlite3.Connection, series_id: str) -> str | None:
+    row = conn.execute(
+        "SELECT MIN(ts) AS m FROM observations WHERE series_id = ?", (series_id,)
+    ).fetchone()
+    return row["m"]
+
+
 def save_raw(conn: sqlite3.Connection, source: str, request: str, payload: str) -> None:
     conn.execute(
         "INSERT INTO raw_payloads (source, fetched_at, request, payload) VALUES (?, ?, ?, ?)",
@@ -115,22 +130,52 @@ def save_raw(conn: sqlite3.Connection, source: str, request: str, payload: str) 
     conn.commit()
 
 
-def save_snapshot(conn: sqlite3.Connection, asset: str, facts: dict) -> None:
+def save_snapshot(conn: sqlite3.Connection, asset: str, facts: dict,
+                  assessment: dict | None = None) -> None:
     conn.execute(
-        "INSERT INTO snapshots (created_at, asset, facts_json) VALUES (?, ?, ?)",
-        (utcnow_iso(), asset, json.dumps(facts)),
+        "INSERT INTO snapshots (created_at, asset, facts_json, assessment_json) "
+        "VALUES (?, ?, ?, ?)",
+        (utcnow_iso(), asset, json.dumps(facts),
+         json.dumps(assessment) if assessment is not None else None),
     )
     conn.commit()
+
+
+def _snapshot_row(r: sqlite3.Row) -> dict:
+    return {
+        "created_at": r["created_at"],
+        "facts": json.loads(r["facts_json"]),
+        "assessment": json.loads(r["assessment_json"]) if r["assessment_json"] else None,
+    }
 
 
 def recent_snapshots(conn: sqlite3.Connection, asset: str, n: int = 2) -> list[dict]:
     """Most recent snapshots, newest first."""
     rows = conn.execute(
-        "SELECT created_at, facts_json FROM snapshots WHERE asset = ? "
-        "ORDER BY id DESC LIMIT ?",
+        "SELECT created_at, facts_json, assessment_json FROM snapshots "
+        "WHERE asset = ? ORDER BY id DESC LIMIT ?",
         (asset, n),
     ).fetchall()
-    return [{"created_at": r["created_at"], "facts": json.loads(r["facts_json"])} for r in rows]
+    return [_snapshot_row(r) for r in rows]
+
+
+def snapshot_history(conn: sqlite3.Connection, asset: str,
+                     limit: int = 90) -> list[dict]:
+    """One snapshot per calendar day (the day's latest wins), oldest first.
+
+    Only snapshots that carry an assessment participate - the history view is
+    about how the market view evolved, not about raw fact storage.
+    """
+    rows = conn.execute(
+        """SELECT created_at, facts_json, assessment_json FROM snapshots
+           WHERE asset = ? AND assessment_json IS NOT NULL
+             AND id IN (SELECT MAX(id) FROM snapshots
+                        WHERE asset = ? AND assessment_json IS NOT NULL
+                        GROUP BY substr(created_at, 1, 10))
+           ORDER BY id DESC LIMIT ?""",
+        (asset, asset, limit),
+    ).fetchall()
+    return [_snapshot_row(r) for r in reversed(rows)]
 
 
 def record_issue(conn: sqlite3.Connection, series_id: str | None,

@@ -36,11 +36,14 @@ CREATE TABLE IF NOT EXISTS raw_payloads (
 );
 
 -- Point-in-time market state snapshots; narratives are generated from these.
+-- assessment_json stores the narrative assessment (bias, confidence, drivers)
+-- alongside the facts so the market view's evolution is queryable history.
 CREATE TABLE IF NOT EXISTS snapshots (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at TEXT NOT NULL,
-    asset      TEXT NOT NULL,
-    facts_json TEXT NOT NULL
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at      TEXT NOT NULL,
+    asset           TEXT NOT NULL,
+    facts_json      TEXT NOT NULL,
+    assessment_json TEXT
 );
 
 -- Data quality findings are visible data, not log lines.

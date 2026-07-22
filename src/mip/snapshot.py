@@ -14,10 +14,14 @@ from typing import Any
 import pandas as pd
 
 from . import db
+from .analytics import calendar_spread, seasonal_context
 from .config import ASSET, SERIES_BY_ID
 from .quality import QualityReport
 
 TRADING_DAYS = 252
+
+# Seasonal deviation (%) beyond which a stock level counts as directional.
+SEASONAL_DEVIATION_THRESHOLD = 2.0
 
 
 def _percentile_of_last(series: pd.Series, window: int) -> float | None:
@@ -29,8 +33,9 @@ def _percentile_of_last(series: pd.Series, window: int) -> float | None:
 
 def _fact(fact_id: str, label: str, series_id: str, frame: pd.Series,
           value: float, direction: str, detail: str,
-          percentile: float | None = None, stale: bool = False) -> dict[str, Any]:
-    return {
+          percentile: float | None = None, stale: bool = False,
+          seasonal: dict[str, Any] | None = None) -> dict[str, Any]:
+    fact = {
         "id": fact_id,
         "label": label,
         "series_id": series_id,
@@ -41,6 +46,13 @@ def _fact(fact_id: str, label: str, series_id: str, frame: pd.Series,
         "detail": detail,
         "stale": stale,
     }
+    if seasonal is not None:
+        fact["seasonal"] = {
+            "deviation_pct": round(seasonal["deviation_pct"], 2),
+            "range_position": round(seasonal["range_position"], 1),
+            "years_used": seasonal["years_used"],
+        }
+    return fact
 
 
 def build_snapshot(conn: sqlite3.Connection, quality: QualityReport,
@@ -106,33 +118,115 @@ def build_snapshot(conn: sqlite3.Connection, quality: QualityReport,
     else:
         missing.append("implied volatility (OVX)")
 
+    # --- Market structure (contango / backwardation) --------------------------
+    m2 = frame("wti.price.m2_close")
+    structure = calendar_spread(close, m2) if not m2.empty else None
+    if structure is not None:
+        direction = ("up" if structure["structure"] == "backwardation"
+                     else ("down" if structure["structure"] == "contango" else "flat"))
+        detail = (
+            f"M1-M2 spread {structure['spread']:+.2f} USD/bbl ({structure['structure']}), "
+            f"{structure['trend']} over ~20 sessions "
+            f"(as of {structure['as_of'].date()}, {structure['n_obs']} overlapping sessions)"
+        )
+        if structure["history_pct"] is not None:
+            detail += f"; spread at the {structure['history_pct']:.0f}th percentile of stored history"
+        detail += ("; backwardation signals a tight prompt market"
+                   if structure["structure"] == "backwardation"
+                   else "; contango signals comfortable prompt supply"
+                   if structure["structure"] == "contango" else "")
+        # Secondary input: spot-vs-futures basis where dates overlap.
+        spot = frame("wti.price.spot")
+        overlap = spot.index.intersection(close.index)
+        if len(overlap) >= 1:
+            basis = float(spot[overlap].iloc[-1] - close[overlap].iloc[-1])
+            detail += f"; spot-futures basis {basis:+.2f} USD/bbl on {overlap[-1].date()}"
+        facts.append(_fact(
+            "market_structure", "Futures market structure", "wti.price.m2_close",
+            m2, structure["spread"], direction, detail,
+            percentile=structure["history_pct"],
+            stale=("wti.price.m2_close" in stale or "wti.price.close" in stale),
+        ))
+    else:
+        missing.append("futures market structure (M2 contract data not yet accumulated)")
+
     # --- Fundamentals: inventories -------------------------------------------
+    def _seasonal_stock_fact(fact_id: str, label: str, series_id: str,
+                             stocks: pd.Series, is_stale: bool) -> None:
+        """Stock fact where direction comes from the seasonal deviation, not
+        the raw weekly delta. Weekly flow stays in the detail for context."""
+        delta1 = float(stocks.iloc[-1] - stocks.iloc[-2]) / 1000
+        word = "draw" if delta1 < 0 else "build"
+        week_ending = stocks.index[-1].date()
+
+        ctx = seasonal_context(stocks, years=5)
+        if ctx is None:
+            # Not enough history for a seasonal comparison - fall back to flows.
+            delta4 = float(stocks.iloc[-1] - stocks.iloc[-5]) / 1000
+            direction = "down" if delta1 < 0 else ("up" if delta1 > 0 else "flat")
+            trend4 = "drawing" if delta4 < 0 else "building"
+            facts.append(_fact(
+                fact_id, label, series_id, stocks, delta1, direction,
+                f"{label}: weekly {word} of {abs(delta1):.1f} Mbbl "
+                f"(4-week: {trend4} {abs(delta4):.1f} Mbbl; week ending {week_ending}); "
+                f"seasonal comparison unavailable (insufficient history)",
+                stale=is_stale,
+            ))
+            return
+
+        dev = ctx["deviation_pct"]
+        if dev <= -SEASONAL_DEVIATION_THRESHOLD:
+            direction, rel = "down", "below"
+        elif dev >= SEASONAL_DEVIATION_THRESHOLD:
+            direction, rel = "up", "above"
+        else:
+            direction = "flat"
+            rel = "below" if dev < 0 else "above"
+
+        typical = ctx["typical_delta1"]
+        flow = f"weekly {word} {abs(delta1):.1f} Mbbl"
+        if typical is not None:
+            typ_word = "draw" if typical < 0 else "build"
+            flow += f" vs typical {typ_word} {abs(typical) / 1000:.1f} for this week of the year"
+        facts.append(_fact(
+            fact_id, label, series_id, stocks, dev, direction,
+            f"{label} {abs(dev):.1f}% {rel} the {ctx['years_used']}-year seasonal average "
+            f"({ctx['range_position']:.0f}% of seasonal range); {flow} "
+            f"(week ending {week_ending})",
+            stale=is_stale, seasonal=ctx,
+        ))
+
     def stock_fact(fact_id: str, label: str, series_id: str,
                    missing_label: str | None = None) -> None:
-        """Weekly stock series: latest draw/build + 4-week trend (kbbl -> Mbbl)."""
         stocks = frame(series_id)
         if len(stocks) < 5:
             if missing_label:
                 missing.append(missing_label)
             return
-        delta1 = float(stocks.iloc[-1] - stocks.iloc[-2]) / 1000
-        delta4 = float(stocks.iloc[-1] - stocks.iloc[-5]) / 1000
-        direction = "down" if delta1 < 0 else ("up" if delta1 > 0 else "flat")
-        word = "draw" if delta1 < 0 else "build"
-        trend4 = "drawing" if delta4 < 0 else "building"
-        facts.append(_fact(
-            fact_id, label, series_id, stocks, delta1, direction,
-            f"{label}: weekly {word} of {abs(delta1):.1f} Mbbl "
-            f"(4-week: {trend4} {abs(delta4):.1f} Mbbl; week ending {stocks.index[-1].date()})",
-            stale=series_id in stale,
-        ))
+        _seasonal_stock_fact(fact_id, label, series_id, stocks, series_id in stale)
 
     stock_fact("inventories", "US commercial crude inventories",
                "wti.inventory.us_commercial",
                "US crude inventories (EIA data not available)")
     stock_fact("cushing", "Cushing crude stocks (WTI delivery point)",
                "wti.inventory.cushing")
-    stock_fact("spr", "Strategic Petroleum Reserve", "wti.inventory.spr")
+
+    # SPR is policy-driven: no seasonal normalization, context-only (plan §1).
+    spr = frame("wti.inventory.spr")
+    if len(spr) >= 5:
+        delta1 = float(spr.iloc[-1] - spr.iloc[-2]) / 1000
+        delta4 = float(spr.iloc[-1] - spr.iloc[-5]) / 1000
+        direction = "down" if delta1 < 0 else ("up" if delta1 > 0 else "flat")
+        word = "draw" if delta1 < 0 else "build"
+        trend4 = "drawing" if delta4 < 0 else "building"
+        facts.append(_fact(
+            "spr", "Strategic Petroleum Reserve", "wti.inventory.spr", spr,
+            delta1, direction,
+            f"Strategic Petroleum Reserve: weekly {word} of {abs(delta1):.1f} Mbbl "
+            f"(4-week: {trend4} {abs(delta4):.1f} Mbbl; week ending {spr.index[-1].date()}); "
+            f"policy-driven, not seasonally normalized",
+            stale="wti.inventory.spr" in stale,
+        ))
 
     # Product stocks: gasoline + distillate combined (demand proxy).
     gasoline = frame("wti.inventory.gasoline")
@@ -141,17 +235,11 @@ def build_snapshot(conn: sqlite3.Connection, quality: QualityReport,
         common = gasoline.index.intersection(distillate.index)
         products = (gasoline[common] + distillate[common]).sort_index()
         if len(products) >= 5:
-            delta4 = float(products.iloc[-1] - products.iloc[-5]) / 1000
-            direction = "down" if delta4 < 0 else ("up" if delta4 > 0 else "flat")
-            trend = "drawing" if delta4 < 0 else "building"
-            facts.append(_fact(
+            _seasonal_stock_fact(
                 "product_stocks", "Refined product stocks (gasoline + distillate)",
-                "wti.inventory.gasoline", products, delta4, direction,
-                f"Refined products (gasoline + distillate) {trend} {abs(delta4):.1f} Mbbl "
-                f"over 4 weeks (week ending {products.index[-1].date()}); "
-                f"draws imply firm end-user demand",
-                stale=("wti.inventory.gasoline" in stale or "wti.inventory.distillate" in stale),
-            ))
+                "wti.inventory.gasoline", products,
+                ("wti.inventory.gasoline" in stale or "wti.inventory.distillate" in stale),
+            )
 
     # --- Fundamentals: supply --------------------------------------------------
     production = frame("wti.supply.us_production")

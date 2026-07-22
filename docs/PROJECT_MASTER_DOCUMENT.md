@@ -2,7 +2,7 @@
 
 ## Project Master Document & AI Development Context
 
-**Status:** Phase 2 delivered (fundamental depth live); Phase 3 next
+**Status:** Phase 2 delivered (fundamental depth + analytical deepening live); Phase 3 next
 **Primary Market:** Crude Oil — WTI (CL)
 **Architecture:** Asset-Agnostic / Extensible
 **Primary User:** Professional Market Analyst / Professional Trader
@@ -1027,6 +1027,13 @@ Deepen the fundamental dimension of the working slice:
 * OPEC+ data
 * Structured supply/demand assessment feeding the narrative
 
+Delivered beyond the original scope (analytical deepening, July 2026):
+
+* Seasonal inventory normalization — stock direction from deviation vs the 5-year same-calendar-week norm (11-year EIA lookback)
+* Futures market structure — M1−M2 calendar spread (contango/backwardation) as a first-class market signal (ADR-0012)
+* Narrative history — every assessment stored with its snapshot; `mip history` and a dashboard bias-evolution timeline
+* Driver ranking by a transparent strength measure; confidence reasons name agreements and conflicts explicitly
+
 Goal:
 
 Build a structured understanding of oil supply and demand.
@@ -1037,15 +1044,15 @@ Build a structured understanding of oil supply and demand.
 
 Priority: High
 
-Deepen the macro dimension:
+Deepen the macro dimension — **deliberately slim, China-focused**. Broad macro coverage adds noise faster than insight for oil; the phase concentrates on the few variables with first-order oil relevance:
 
-* Broader FRED coverage: inflation, growth, employment, financial conditions
-* China economic indicators
+* China demand: manufacturing PMI, monthly crude oil import volumes (source decided at phase start — see data-architecture §1.5)
+* Recession risk indicators (a small, curated set — not the full FRED catalogue)
 * Macro relevance assessment (how much does each macro factor matter to the current oil regime?)
 
 Goal:
 
-Understand the macro environment affecting oil.
+Understand the macro environment affecting oil — without burying the fundamental signal under low-relevance macro series.
 
 ---
 

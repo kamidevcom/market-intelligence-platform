@@ -41,6 +41,10 @@ SERIES: list[SeriesDef] = [
               "daily", "contracts", "WTI front-month continuous, volume", 6),
     SeriesDef("wti.vol.ovx", ASSET, "market", "yahoo", "^OVX:Close",
               "daily", "index", "CBOE crude oil implied volatility index", 8),
+    # Second-month WTI contract, ticker computed per run (CL{code}{yy}.NYM).
+    # Rolling series accumulates forward from first ingest - see ADR-0012.
+    SeriesDef("wti.price.m2_close", ASSET, "market", "yahoo", "CL_M2:Close",
+              "daily", "USD/bbl", "WTI second-month contract close (rolling)", 6),
     # -- Cross-check + macro (FRED) ---------------------------------------
     # DCOILWTICO publishes with roughly a one-week lag; bound reflects that.
     SeriesDef("wti.price.spot", ASSET, "market", "fred", "DCOILWTICO",
@@ -96,8 +100,17 @@ SERIES_BY_ID: dict[str, SeriesDef] = {s.series_id: s for s in SERIES}
 
 # History needed for percentile context (2y) with margin.
 DEFAULT_LOOKBACK_DAYS = 5 * 365
+# Seasonal analysis compares against 5 prior years, so weekly fundamental
+# series need deeper history than daily market data.
+SOURCE_LOOKBACK_DAYS: dict[str, int] = {
+    "eia": 11 * 365,
+}
 # Re-fetch overlap so provider revisions of recent history are captured.
 REFETCH_OVERLAP_DAYS = 30
+
+
+def lookback_days(source: str) -> int:
+    return SOURCE_LOOKBACK_DAYS.get(source, DEFAULT_LOOKBACK_DAYS)
 
 
 def default_db_path() -> Path:

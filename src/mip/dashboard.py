@@ -17,11 +17,21 @@ from typing import Any
 
 import pandas as pd
 
-from . import db, narrative
+from . import db
 from . import dashboard_i18n as i18n
+from .analytics import seasonal_band
 from .config import ASSET, SERIES
+from .narrative import BIAS_SCALE
 
 CHART_WINDOW_DAYS = 730  # ~2 years
+
+# Weekly stock series that get a 5-year seasonal band behind the current line.
+SEASONAL_BAND_SERIES = {
+    "wti.inventory.us_commercial",
+    "wti.inventory.cushing",
+    "wti.inventory.gasoline",
+    "wti.inventory.distillate",
+}
 
 
 # --------------------------------------------------------------------------
@@ -42,7 +52,9 @@ def _to_points(frame: pd.Series) -> tuple[list[str], list[float | None]]:
 
 
 def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
-                    assessment: dict[str, Any], changes: list[str]) -> dict[str, Any]:
+                    assessment: dict[str, Any], changes: list[str],
+                    prev_assessment: dict[str, Any] | None = None,
+                    history_rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     today = date.today()
 
     # Charts ---------------------------------------------------------------
@@ -62,6 +74,22 @@ def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
                 {"label": "MA50", "data": [None if pd.isna(v) else float(v) for v in ma50.values], "color": "#ba68c8"},
             ],
         })
+
+    # M1-M2 calendar spread (market structure) -------------------------------
+    m2 = db.series_frame(conn, "wti.price.m2_close")
+    if not m2.empty and not close.empty:
+        common = close.index.intersection(m2.index)
+        if len(common) >= 3:
+            spread = (close[common] - m2[common]).sort_index()
+            labels, values = _to_points(spread)
+            charts.append({
+                "id": "structure",
+                "title": "M1-M2 Calendar Spread (backwardation > 0)",
+                "unit": "USD/bbl", "labels": labels,
+                "datasets": [{"label": "M1-M2 Calendar Spread (backwardation > 0)",
+                              "data": values, "color": "#fff176",
+                              "fill": True, "main": True}],
+            })
 
     simple_charts = [
         ("wti.vol.ovx", "Implied Volatility (OVX)", "index", "#ef5350"),
@@ -88,9 +116,27 @@ def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
                            "labels": [], "datasets": [], "empty": True})
             continue
         labels, values = _to_points(frame)
+        datasets = [{"label": title, "data": values, "color": color,
+                     "fill": True, "main": True}]
+        # 5-year seasonal band behind the current line, where history allows.
+        if sid in SEASONAL_BAND_SERIES:
+            band = seasonal_band(db.series_frame(conn, sid))
+            if band is not None:
+                band = band.reindex(frame.index)
+                def _col(name: str) -> list[float | None]:
+                    return [None if pd.isna(v) else round(float(v), 2)
+                            for v in band[name].values]
+                if not band["smean"].dropna().empty:
+                    datasets += [
+                        {"label": "5y max", "data": _col("smax"), "color": "#8b96ab55"},
+                        {"label": "5y min", "data": _col("smin"), "color": "#8b96ab55",
+                         "fillTo": "-1"},
+                        {"label": "5y mean", "data": _col("smean"), "color": "#8b96ab",
+                         "dash": True},
+                    ]
         charts.append({
             "id": sid.replace(".", "_"), "title": title, "unit": unit, "labels": labels,
-            "datasets": [{"label": title, "data": values, "color": color, "fill": True}],
+            "datasets": datasets,
         })
 
     # Series status ----------------------------------------------------------
@@ -130,7 +176,9 @@ def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
         "generated": db.utcnow_iso(),
         "snapshot": snapshot,
         "assessment": assessment,
+        "prev_assessment": prev_assessment,
         "changes": changes,
+        "history": history_rows or [],
         "charts": charts,
         "status_rows": status_rows,
         "totals": dict(totals),
@@ -159,6 +207,26 @@ def _li(items: list[str], cls: str, empty_label: str = "None.") -> str:
     return "<ul class='" + cls + "'>" + "".join(f"<li>{escape(i)}</li>" for i in items) + "</ul>"
 
 
+def _driver_list(drivers: list[dict[str, Any]], lang: str,
+                 empty_label: str, top: int = 3) -> str:
+    """Ranked driver rows with a visible strength bar (explainable ranking)."""
+    if not drivers:
+        return f"<p class='muted'>{escape(empty_label)}</p>"
+    rows = ""
+    for d in drivers[:top]:
+        label = i18n.t_fact_label(d["id"], d["label"], lang)
+        width = max(6, round(d["strength"] * 100))
+        rows += f"""
+        <div class='driver'>
+          <div class='driver-row'>
+            <span>{escape(label)}</span>
+            <span class='mono muted'>{escape(d['strength_basis'])}</span>
+          </div>
+          <div class='bar'><div class='bar-fill' style='width:{width}%'></div></div>
+        </div>"""
+    return rows
+
+
 def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     snap, assess = ctx["snapshot"], ctx["assessment"]
     s = i18n.ui(lang)
@@ -168,6 +236,58 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     bias_color = BIAS_COLORS.get(bias_key, "#616161")
     charts = i18n.localize_charts(ctx["charts"], lang)
     html_lang = "fa" if lang == "fa" else "en"
+    facts_by_id = {f["id"]: f for f in snap["facts"]}
+    bal = assess.get("fundamental_balance") or {}
+
+    # --- Market overview -----------------------------------------------------
+    pt = facts_by_id.get("price_trend")
+    regime_key = {"up": "regime_up", "down": "regime_down", "flat": "regime_flat"}.get(
+        pt["direction"] if pt else "", "regime_unknown")
+    regime = s[regime_key]
+    balance_key = bal["label"] if bal.get("present") else "unknown (no fundamental data)"
+    balance_display = i18n.t_balance(balance_key, lang)
+
+    risks: list[str] = []
+    vol_fact = facts_by_id.get("implied_vol") or facts_by_id.get("realized_vol")
+    if vol_fact and vol_fact.get("percentile") is not None and vol_fact["percentile"] >= 80:
+        risks.append(s["risk_vol"].format(pct=f"{vol_fact['percentile']:.0f}"))
+    if snap.get("missing"):
+        risks.append(s["risk_missing"].format(n=len(snap["missing"])))
+    if snap.get("stale_series"):
+        risks.append(s["risk_stale"].format(n=len(snap["stale_series"])))
+    risks_html = _li(risks, "neg", s["risk_none"])
+
+    bull_html = _driver_list(assess.get("drivers_bullish", []), lang, s["none"])
+    bear_html = _driver_list(assess.get("drivers_bearish", []), lang, s["none"])
+
+    # --- What changed: previous vs current state -------------------------------
+    prev = ctx.get("prev_assessment")
+    if prev:
+        prev_line = s["prev_state"].format(bias=i18n.t_bias(prev["bias"], lang),
+                                           confidence=i18n.t_confidence(prev["confidence"], lang))
+        curr_line = s["curr_state"].format(bias=bias_display, confidence=conf_display)
+        state_cmp = (f"<p class='state-cmp'><span class='muted'>{escape(prev_line)}</span>"
+                     f"<br><b>{escape(curr_line)}</b></p>")
+    else:
+        state_cmp = f"<p class='muted'>{escape(s['no_prev_state'])}</p>"
+
+    # --- Bias evolution --------------------------------------------------------
+    history = ctx.get("history", [])
+    evo_chart = None
+    transitions: list[str] = []
+    if len(history) >= 2:
+        y_labels = {v: i18n.t_bias(k, lang) for k, v in BIAS_SCALE.items()}
+        evo_chart = {
+            "id": "bias_evolution",
+            "title": i18n.t_chart_title("bias_evolution", "Bias Evolution Over Time", lang),
+            "unit": "", "labels": [r["date"] for r in history],
+            "datasets": [{"label": s["chart_bias"],
+                          "data": [r["bias_scale"] for r in history],
+                          "color": "#4fc3f7", "stepped": True}],
+            "yMin": -2.5, "yMax": 2.5, "yLabels": y_labels,
+        }
+        transitions = [f"{r['date']}: " + "; ".join(r["changes"])
+                       for r in history if r["changes"]]
 
     fact_cards = ""
     arrow = {"up": "&#9650;", "down": "&#9660;", "flat": "&#9644;"}
@@ -223,8 +343,20 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     changes_html = _li(ctx["changes"], "changes", s["none"])
     missing_html = _li(snap.get("missing", []), "neg", s["none"])
 
+    if evo_chart is not None:
+        chart_configs.append(evo_chart)
+        evolution_html = (
+            "<div class='grid cols2'>"
+            f"<div class='card chart'><h3>{escape(evo_chart['title'])}</h3>"
+            "<canvas id='chart_bias_evolution'></canvas></div>"
+            f"<div class='card'><h3>{escape(s['h_transitions'])}</h3>"
+            f"{_li(transitions, 'changes', s['none'])}</div></div>"
+        )
+    else:
+        evolution_html = (f"<div class='card'><p class='muted'>"
+                          f"{escape(s['evo_empty'])}</p></div>")
+
     balance_pill = ""
-    bal = assess.get("fundamental_balance") or {}
     if bal.get("present"):
         bal_label = i18n.t_balance(bal["label"], lang)
         balance_pill = (
@@ -280,6 +412,13 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
   ul.pos li::marker {{ color:#66bb6a; }}
   ul.neg li::marker {{ color:#ef5350; }}
   ul.neu li::marker, ul.changes li::marker {{ color:var(--muted); }}
+  .ov-item {{ display:flex; justify-content:space-between; gap:12px; padding:6px 0;
+              border-bottom:1px solid var(--border); }}
+  .driver {{ margin:8px 0; }}
+  .driver-row {{ display:flex; justify-content:space-between; gap:10px; font-size:13px; }}
+  .bar {{ height:5px; background:#2a3347; border-radius:3px; margin-top:4px; }}
+  .bar-fill {{ height:100%; background:#4fc3f7; border-radius:3px; }}
+  .state-cmp {{ margin:0 0 10px; }}
   .stats {{ display:flex; gap:22px; flex-wrap:wrap; font-size:13px; }}
   .stats b {{ font-size:19px; display:block; font-family:Consolas, monospace; }}
   footer {{ margin-top:36px; color:var(--muted); font-size:12px;
@@ -302,6 +441,19 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
   </div>
 </header>
 
+<h2>{escape(s['sec_overview'])}</h2>
+<div class="grid cols2">
+  <div class="card">
+    <div class="ov-item"><span class="muted">{escape(s['ov_regime'])}</span><b>{escape(regime)}</b></div>
+    <div class="ov-item"><span class="muted">{escape(s['ov_balance'])}</span><b>{escape(balance_display)}</b></div>
+    <h3 style="margin-top:14px">{escape(s['ov_risks'])}</h3>{risks_html}
+  </div>
+  <div class="card">
+    <h3>{escape(s['ov_top_bull'])}</h3>{bull_html}
+    <h3 style="margin-top:14px">{escape(s['ov_top_bear'])}</h3>{bear_html}
+  </div>
+</div>
+
 <h2>{escape(s['sec_evidence'])}</h2>
 <div class="grid facts">{fact_cards}</div>
 
@@ -315,10 +467,18 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     <h3>{escape(s['h_confidence'].format(value=conf_display))}</h3>
     {_li(assess['confidence_up'], 'pos', s['none'])}
     {_li(assess['confidence_down'], 'neg', s['none'])}
-    <h3 style="margin-top:14px">{escape(s['h_changed'])}</h3>{changes_html}
     <h3 style="margin-top:14px">{escape(s['h_missing'])}</h3>{missing_html}
   </div>
 </div>
+
+<h2>{escape(s['h_changed'])}</h2>
+<div class="card">
+  {state_cmp}
+  {changes_html}
+</div>
+
+<h2>{escape(s['sec_evolution'])}</h2>
+{evolution_html}
 
 <h2>{escape(s['sec_charts'])}</h2>
 <div class="grid charts">{chart_divs}</div>
@@ -368,8 +528,12 @@ for (const c of CHARTS) {{
       labels: c.labels,
       datasets: c.datasets.map(d => ({{
         label: d.label, data: d.data, borderColor: d.color,
-        backgroundColor: d.fill ? d.color + "22" : "transparent",
-        fill: !!d.fill, borderWidth: 1.5, pointRadius: 0, spanGaps: true, tension: 0.1,
+        backgroundColor: d.fillTo !== undefined ? "#8b96ab18"
+                       : (d.fill ? d.color + "22" : "transparent"),
+        fill: d.fillTo !== undefined ? d.fillTo : !!d.fill,
+        borderDash: d.dash ? [5, 4] : undefined,
+        stepped: !!d.stepped,
+        borderWidth: 1.5, pointRadius: 0, spanGaps: true, tension: 0.1,
       }})),
     }},
     options: {{
@@ -378,7 +542,11 @@ for (const c of CHARTS) {{
       plugins: {{ legend: {{ display: c.datasets.length > 1, labels: {{ boxWidth: 10 }} }} }},
       scales: {{
         x: {{ ticks: {{ maxTicksLimit: 8, maxRotation: 0 }}, grid: {{ display: false }} }},
-        y: {{ ticks: {{ maxTicksLimit: 6 }} }},
+        y: c.yLabels
+          ? {{ min: c.yMin, max: c.yMax,
+               ticks: {{ stepSize: 1, autoSkip: false,
+                         callback: v => c.yLabels[v] !== undefined ? c.yLabels[v] : "" }} }}
+          : {{ ticks: {{ maxTicksLimit: 6 }} }},
       }},
     }},
   }});
@@ -390,10 +558,14 @@ for (const c of CHARTS) {{
 
 def generate(conn: sqlite3.Connection, snapshot: dict[str, Any],
              assessment: dict[str, Any], changes: list[str],
-             out_dir: Path, langs: list[str] | None = None) -> dict[str, Path]:
+             out_dir: Path, langs: list[str] | None = None,
+             prev_assessment: dict[str, Any] | None = None,
+             history_rows: list[dict[str, Any]] | None = None) -> dict[str, Path]:
     """Write dashboard HTML for each requested language. Returns {lang: path}."""
     langs = langs or ["en", "fa"]
-    ctx = collect_context(conn, snapshot, assessment, changes)
+    ctx = collect_context(conn, snapshot, assessment, changes,
+                          prev_assessment=prev_assessment,
+                          history_rows=history_rows)
     out_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
     for lang in langs:

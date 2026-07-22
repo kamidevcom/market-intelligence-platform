@@ -18,6 +18,26 @@ UI: dict[str, dict[str, str]] = {
         "pill_bias": "Bias: {value}",
         "pill_confidence": "Confidence: {value}",
         "pill_balance": "Supply/demand: {value}",
+        "sec_overview": "Market Overview",
+        "ov_regime": "Price regime",
+        "ov_balance": "Supply/demand balance",
+        "ov_top_bull": "Top bullish drivers",
+        "ov_top_bear": "Top bearish drivers",
+        "ov_risks": "Main risks to this view",
+        "regime_up": "Trending higher",
+        "regime_down": "Trending lower",
+        "regime_flat": "Transitioning / range-bound",
+        "regime_unknown": "Unknown (insufficient price history)",
+        "risk_vol": "Volatility at the {pct}th percentile — regime may shift quickly",
+        "risk_missing": "{n} input(s) missing",
+        "risk_stale": "{n} series stale (excluded from direction)",
+        "risk_none": "No major data risks.",
+        "sec_evolution": "Bias Evolution",
+        "evo_empty": "Not enough stored assessments yet — history accumulates with each run.",
+        "h_transitions": "Transitions",
+        "prev_state": "Previous: {bias} · confidence {confidence}",
+        "curr_state": "Current: {bias} · confidence {confidence}",
+        "no_prev_state": "First stored assessment — nothing to compare against yet.",
         "sec_evidence": "Market State — Evidence",
         "sec_narrative": "Narrative — Why",
         "sec_charts": "Charts — last 2 years",
@@ -57,6 +77,10 @@ UI: dict[str, dict[str, str]] = {
         "chart_close": "Close",
         "chart_ma20": "MA20",
         "chart_ma50": "MA50",
+        "chart_band_min": "5y min",
+        "chart_band_max": "5y max",
+        "chart_band_mean": "5y mean",
+        "chart_bias": "Bias",
     },
     "fa": {
         "page_title": "پلتفرم هوش بازار - {asset}",
@@ -65,6 +89,26 @@ UI: dict[str, dict[str, str]] = {
         "pill_bias": "سوگیری: {value}",
         "pill_confidence": "اطمینان: {value}",
         "pill_balance": "عرضه/تقاضا: {value}",
+        "sec_overview": "نمای کلی بازار",
+        "ov_regime": "رژیم قیمتی",
+        "ov_balance": "تعادل عرضه/تقاضا",
+        "ov_top_bull": "مهم‌ترین محرک‌های صعودی",
+        "ov_top_bear": "مهم‌ترین محرک‌های نزولی",
+        "ov_risks": "ریسک‌های اصلی این تحلیل",
+        "regime_up": "روند صعودی",
+        "regime_down": "روند نزولی",
+        "regime_flat": "در حال گذار / رِنج",
+        "regime_unknown": "نامشخص (تاریخچه قیمت ناکافی)",
+        "risk_vol": "نوسان در صدک {pct} — رژیم ممکن است سریع تغییر کند",
+        "risk_missing": "{n} ورودی غایب",
+        "risk_stale": "{n} سری کهنه (از جهت‌گیری کنار گذاشته شده)",
+        "risk_none": "ریسک داده‌ای مهمی وجود ندارد.",
+        "sec_evolution": "تحول سوگیری",
+        "evo_empty": "هنوز ارزیابی ذخیره‌شده کافی نیست — تاریخچه با هر اجرا انباشته می‌شود.",
+        "h_transitions": "گذارها",
+        "prev_state": "قبلی: {bias} · اطمینان {confidence}",
+        "curr_state": "فعلی: {bias} · اطمینان {confidence}",
+        "no_prev_state": "اولین ارزیابی ذخیره‌شده — هنوز چیزی برای مقایسه نیست.",
         "sec_evidence": "وضعیت بازار — شواهد",
         "sec_narrative": "روایت — چرا",
         "sec_charts": "نمودارها — دو سال اخیر",
@@ -104,6 +148,10 @@ UI: dict[str, dict[str, str]] = {
         "chart_close": "Close",
         "chart_ma20": "MA20",
         "chart_ma50": "MA50",
+        "chart_band_min": "کمینه ۵ ساله",
+        "chart_band_max": "بیشینه ۵ ساله",
+        "chart_band_mean": "میانگین ۵ ساله",
+        "chart_bias": "سوگیری",
     },
 }
 
@@ -143,6 +191,7 @@ FACT_LABEL: dict[str, str] = {
     "price_trend": "روند قیمت",
     "realized_vol": "نوسان تحقق‌یافته",
     "implied_vol": "نوسان ضمنی (OVX)",
+    "market_structure": "ساختار بازار فیوچرز (M1−M2)",
     "inventories": "موجودی تجاری نفت خام آمریکا",
     "cushing": "موجودی کوشینگ (نقطه تحویل WTI)",
     "spr": "ذخایر استراتژیک نفت (SPR)",
@@ -159,6 +208,8 @@ FACT_LABEL: dict[str, str] = {
 # Chart titles by chart id.
 CHART_TITLE: dict[str, str] = {
     "price": "قرارداد ماه اول WTI (CL=F) با میانگین‌های ۲۰ و ۵۰ روزه",
+    "structure": "اسپرد تقویمی M1−M2 (بک‌واردیشن > 0)",
+    "bias_evolution": "تحول سوگیری در طول زمان",
     "wti_vol_ovx": "نوسان ضمنی (OVX)",
     "wti_inventory_us_commercial": "موجودی تجاری نفت خام آمریکا",
     "wti_inventory_cushing": "موجودی کوشینگ (نقطه تحویل WTI)",
@@ -185,6 +236,7 @@ SERIES_DESC: dict[str, str] = {
     "wti.price.close": "قرارداد ماه اول WTI، قیمت پایانی",
     "wti.price.volume": "قرارداد ماه اول WTI، حجم",
     "wti.vol.ovx": "شاخص نوسان ضمنی نفت خام CBOE",
+    "wti.price.m2_close": "قرارداد ماه دوم WTI، قیمت پایانی (رولینگ)",
     "wti.price.spot": "قیمت اسپات WTI، کوشینگ (کنترل متقابل در برابر فیوچرز)",
     "macro.usd.broad": "شاخص گسترده دلار آمریکا",
     "macro.rates.fedfunds": "نرخ موثر فدرال فاندز",
@@ -307,6 +359,15 @@ def localize_charts(charts: list[dict[str, Any]], lang: str) -> list[dict[str, A
     if lang == "en":
         return charts
     strings = ui(lang)
+    dataset_labels = {
+        "Close": strings["chart_close"],
+        "MA20": strings["chart_ma20"],
+        "MA50": strings["chart_ma50"],
+        "5y min": strings["chart_band_min"],
+        "5y max": strings["chart_band_max"],
+        "5y mean": strings["chart_band_mean"],
+        "Bias": strings["chart_bias"],
+    }
     out = []
     for c in charts:
         cc = dict(c)
@@ -315,13 +376,9 @@ def localize_charts(charts: list[dict[str, Any]], lang: str) -> list[dict[str, A
             datasets = []
             for d in c["datasets"]:
                 dd = dict(d)
-                if d["label"] == "Close":
-                    dd["label"] = strings["chart_close"]
-                elif d["label"] == "MA20":
-                    dd["label"] = strings["chart_ma20"]
-                elif d["label"] == "MA50":
-                    dd["label"] = strings["chart_ma50"]
-                else:
+                if d["label"] in dataset_labels:
+                    dd["label"] = dataset_labels[d["label"]]
+                elif d.get("main"):
                     dd["label"] = cc["title"]
                 datasets.append(dd)
             cc["datasets"] = datasets
