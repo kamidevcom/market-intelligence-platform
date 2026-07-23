@@ -1,6 +1,6 @@
 # Market Intelligence Platform
 
-**Status:** Phase 3 delivered (slim China-focused macro + recession risk)  
+**Status:** Phase 4 in progress (curated event log, ADR-0014) · scenario engine delivered (ADR-0015)  
 **Primary market:** Crude Oil — WTI (CL)  
 **Architecture:** Oil-focused domain expertise, asset-agnostic core  
 **Stack:** Python 3.13 · SQLite · CLI + static HTML dashboard  
@@ -90,8 +90,9 @@ market-intelligence-platform/
 │   ├── db.py · schema.sql             ← storage (Postgres migration path isolated here)
 │   ├── quality.py · snapshot.py       ← checks + derived facts
 │   ├── analytics.py                   ← pure math: seasonal context, calendar spread
-│   ├── narrative.py · dashboard.py    ← explainable output
-│   └── cli.py                         ← mip init | ingest | status | narrative | history | dashboard
+│   ├── narrative.py · scenarios.py    ← explainable assessment + scenario engine
+│   ├── dashboard.py                   ← self-contained HTML panel (EN/FA)
+│   └── cli.py                         ← mip init | ingest | status | narrative | scenarios | history | event | dashboard
 ├── tests/                             ← unit tests (no network required for core logic)
 ├── scripts/check_apis.py              ← provider connectivity smoke test
 └── .env.example                       ← free API keys (never commit .env)
@@ -128,8 +129,25 @@ On Linux/macOS, activate the venv and run `mip …` the same way after `pip inst
 | `mip ingest` | Fetch / update all connectors (idempotent) |
 | `mip status` | Per-series freshness |
 | `mip narrative` | Print explainable market state to the terminal |
+| `mip scenarios` | Bullish / bearish / base scenarios with catalysts, invalidation conditions, and contradictions (ADR-0015) |
 | `mip history` | Chronological bias / confidence / balance evolution with transition reasons |
+| `mip event add` | Add a curated market event (Phase 4, ADR-0014) |
+| `mip events` | List active curated events (`mip event list --all` for resolved) |
+| `mip event resolve ID` | Mark an event resolved |
 | `mip dashboard` | Write `reports/dashboard.html` (EN) and `reports/dashboard-fa.html` (FA titles); optional `--lang en\|fa\|both` |
+
+### Daily auto-refresh (Windows)
+
+```powershell
+# Install once (Task Scheduler, default 22:30 local)
+powershell -ExecutionPolicy Bypass -File .\scripts\install_scheduled_task.ps1
+
+# Run once now / uninstall
+schtasks /Run /TN MIP-DailyRefresh
+powershell -ExecutionPolicy Bypass -File .\scripts\uninstall_scheduled_task.ps1
+```
+
+The task runs `scripts/daily_refresh.ps1` (ingest → narrative → dashboard) and writes logs under `logs/`. This is what fills the bias-evolution history over time.
 
 ---
 
@@ -150,7 +168,7 @@ Everything in this repository is written in **English** so it can be used direct
 ## Design principles (non-negotiable)
 
 1. **Explainability first** — no black-box scores; supporting and contradicting evidence on every major conclusion.
-2. **Scenario-based thinking** — not a single deterministic forecast (full scenario engine is later phases; Phase 1 establishes the evidence discipline).
+2. **Scenario-based thinking** — not a single deterministic forecast; `mip scenarios` produces bullish/bearish/base paths with catalysts and invalidation conditions (ADR-0015).
 3. **Qualitative confidence** — Low / Medium / High with listed reasons (ADR-0006); not a fake price probability.
 4. **Human in the loop** — the system supports analysts; it does not replace judgment.
 5. **Oil depth first, asset-agnostic architecture** — WTI is configuration, not a hardcoded special case.
@@ -166,10 +184,9 @@ Everything in this repository is written in **English** so it can be used direct
 | 0 | Product definition + data architecture | Done |
 | 1 | Vertical slice: data → narrative → dashboard | Done |
 | 2 | Fundamental depth (full EIA, OPEC+) + analytical deepening (seasonality, market structure, bias history, driver ranking) | Done |
-| 3 | Macro depth — slim, China-focused (PMI, crude imports, recession indicators) | **Done** |
-| 4 | News & geopolitical intelligence | Next |
-| 4 | News & geopolitical intelligence | Planned |
-| 5–6 | Unified analytics + full intelligence engine | Planned |
+| 3 | Macro depth — slim, China-focused (PMI, crude imports, recession indicators) | Done |
+| 4 | Curated event log first (ADR-0014); news API later | **In progress** |
+| 5–6 | Unified analytics + full intelligence engine — first slice delivered: rule-based scenario engine + contradiction detection (ADR-0015) | **Started** |
 | 7 | Professional web dashboard | Planned |
 | 8 | Decision-support module (MMIE) | Planned |
 | 9 | Multi-asset expansion | Later |

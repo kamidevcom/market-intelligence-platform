@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import db
 from . import dashboard_i18n as i18n
+from . import scenarios as scenarios_mod
 from .analytics import seasonal_band
 from .config import ASSET, SERIES
 from .narrative import BIAS_SCALE
@@ -306,6 +307,7 @@ def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
         "changes": changes,
         "history": history_rows or [],
         "charts": charts,
+        "scenarios": scenarios_mod.build(snapshot, assessment),
         "overlay": _build_overlay(conn, close),
         "status_rows": status_rows,
         "totals": dict(totals),
@@ -323,6 +325,24 @@ BIAS_COLORS = {
     "neutral / mixed": "#616161",
     "moderately bearish": "#c62828", "bearish": "#b71c1c",
 }
+
+# Brighter accents for KPI values on the dark panel (readable text, not fills).
+BIAS_ACCENT = {
+    "bullish": "#4cc38a", "moderately bullish": "#7fd1a3",
+    "neutral / mixed": "#9fb0c9",
+    "moderately bearish": "#f0a1a4", "bearish": "#f16a6f",
+}
+BALANCE_ACCENT = {
+    "tightening": "#4cc38a", "loosening": "#f16a6f",
+    "balanced / mixed": "#9fb0c9",
+}
+MACRO_ACCENT = {
+    "supportive for oil demand": "#4cc38a", "headwind for oil demand": "#f16a6f",
+    "mixed / inconclusive": "#9fb0c9",
+}
+REGIME_ACCENT = {"up": "#4cc38a", "down": "#f16a6f", "flat": "#9fb0c9"}
+NEUTRAL_ACCENT = "#9fb0c9"
+CONFIDENCE_ACCENT = "#5aa2ff"
 
 # Kept for backwards compatibility; canonical English strings live in dashboard_i18n.
 CAPABILITIES = i18n.CAPABILITIES_EN
@@ -363,6 +383,7 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     bias_color = BIAS_COLORS.get(bias_key, "#616161")
     charts = i18n.localize_charts(ctx["charts"], lang)
     html_lang = "fa" if lang == "fa" else "en"
+    html_dir = "rtl" if lang == "fa" else "ltr"
     facts_by_id = {f["id"]: f for f in snap["facts"]}
     bal = assess.get("fundamental_balance") or {}
     macro_bal = assess.get("macro_balance") or {}
@@ -392,6 +413,31 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
 
     bull_html = _driver_list(assess.get("drivers_bullish", []), lang, s["none"])
     bear_html = _driver_list(assess.get("drivers_bearish", []), lang, s["none"])
+
+    # --- Curated events --------------------------------------------------------
+    event_rows_html = ""
+    for e in snap.get("events") or []:
+        event_rows_html += (
+            f"<tr><td>{escape(e['event_date'])}</td>"
+            f"<td>{escape(e['event_type'])}</td>"
+            f"<td>{escape(e['polarity'])}</td>"
+            f"<td>{escape(e['importance'])}</td>"
+            f"<td><b>{escape(e['title'])}</b><br>"
+            f"<span class='muted'>{escape(e.get('summary') or '')}</span></td></tr>"
+        )
+    if event_rows_html:
+        events_html = f"""
+<div class="card">
+  <table>
+    <tr><th>{escape(s['th_event_date'])}</th><th>{escape(s['th_event_type'])}</th>
+        <th>{escape(s['th_polarity'])}</th><th>{escape(s['th_importance'])}</th>
+        <th>{escape(s['th_title'])}</th></tr>
+    {event_rows_html}
+  </table>
+</div>"""
+    else:
+        events_html = (f"<div class='card'><p class='muted'>"
+                       f"{escape(s['events_empty'])}</p></div>")
 
     # --- What changed: previous vs current state -------------------------------
     prev = ctx.get("prev_assessment")
@@ -554,24 +600,95 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
         evolution_html = (f"<div class='card'><p class='muted'>"
                           f"{escape(s['evo_empty'])}</p></div>")
 
-    balance_pill = ""
-    if bal.get("present"):
-        bal_label = i18n.t_balance(bal["label"], lang)
-        balance_pill = (
-            f'<span class="pill" style="background:#455a64">'
-            f'{escape(s["pill_balance"].format(value=bal_label))}</span>')
+    # --- KPI hero strip (headline numbers, financial-panel style) -------------
+    regime_dir = pt["direction"] if pt else ""
+    kpi_defs = [
+        (s["kpi_bias"], bias_display, BIAS_ACCENT.get(bias_key, NEUTRAL_ACCENT)),
+        (s["kpi_confidence"], conf_display, CONFIDENCE_ACCENT),
+        (s["ov_balance"], balance_display, BALANCE_ACCENT.get(balance_key, NEUTRAL_ACCENT)),
+        (s["ov_macro"], macro_display, MACRO_ACCENT.get(macro_key, NEUTRAL_ACCENT)),
+        (s["ov_regime"], regime, REGIME_ACCENT.get(regime_dir, NEUTRAL_ACCENT)),
+    ]
+    kpi_html = "".join(
+        f"<div class='kpi' style='--accent-col:{c}'>"
+        f"<span class='kpi-label'>{escape(label)}</span>"
+        f"<span class='kpi-value' style='color:{c}'>{escape(value)}</span></div>"
+        for label, value, c in kpi_defs)
+
+    # --- Scenarios (ADR-0015) --------------------------------------------------
+    scn_data = ctx.get("scenarios") or {"scenarios": [], "contradictions": []}
+    scn_title_key = {"bullish": "scn_bullish", "bearish": "scn_bearish",
+                     "base": "scn_base"}
+    scn_align_key = {"aligned": "scn_aligned", "contrary": "scn_contrary",
+                     "base": "scn_default"}
+    scn_color = {"bullish": "#4cc38a", "bearish": "#f16a6f", "base": "#9fb0c9"}
+    scn_cards = ""
+    for scn in scn_data["scenarios"]:
+        tag_cls = " aligned" if scn["alignment"] == "aligned" else ""
+        scn_cards += f"""
+    <div class='card scn' style='--scn-col:{scn_color[scn["id"]]}'>
+      <div class='scn-head'>
+        <span class='scn-title'>{escape(s[scn_title_key[scn["id"]]])}</span>
+        <span class='scn-tag{tag_cls}'>{escape(s[scn_align_key[scn["alignment"]]])}</span>
+      </div>
+      <p class='scn-thesis'>{escape(scn['thesis'])}</p>
+      <h4>{escape(s['scn_evidence'])}</h4>
+      {_li(scn['evidence'], 'pos', s['none'])}
+      <h4>{escape(s['scn_catalysts'])}</h4>
+      {_li(scn['catalysts'], 'neu', s['none'])}
+      <h4>{escape(s['scn_invalidation'])}</h4>
+      {_li(scn['invalidation'], 'neg', s['none'])}
+    </div>"""
+    contra_items = [c["description"] for c in scn_data["contradictions"]]
+    contra_html = _li(contra_items, "neg", s["scn_no_contradictions"])
+    scenarios_html = f"""
+<p class='muted' style='margin:0 0 12px'>{escape(s['scn_hint'])}</p>
+<div class='grid scn3'>{scn_cards}</div>
+<div class='card' style='margin-top:16px'>
+  <h3>{escape(s['scn_contradictions'])}</h3>
+  {contra_html}
+</div>"""
+
+    # --- Sticky section navigation --------------------------------------------
+    nav_items = [
+        ("overview", s["sec_overview"]), ("evidence", s["sec_evidence"]),
+        ("narrative", s["sec_narrative"]), ("scenarios", s["sec_scenarios"]),
+        ("events", s["sec_events"]),
+        ("changed", s["h_changed"]), ("evolution", s["sec_evolution"]),
+        ("overlay", s["sec_overlay"]), ("charts", s["sec_charts"]),
+    ]
+    nav_html = "".join(f"<a href='#{i}'>{escape(label)}</a>" for i, label in nav_items)
+
+    # Compact logo mark from the asset symbol.
+    logo_text = escape((ctx["asset"] or "WTI").split()[0][:3].upper())
+
+    # Soft English UI font; Sahel for Persian (CDN).
+    if lang == "fa":
+        font_links = (
+            '<link rel="stylesheet" '
+            'href="https://cdn.jsdelivr.net/gh/rastikerdar/sahel-font@v3.4.0/dist/font-face.css">'
+        )
+        body_font = '"Sahel","Tahoma",sans-serif'
+    else:
+        font_links = (
+            '<link rel="preconnect" href="https://fonts.googleapis.com">'
+            '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+            '<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:ital,opsz,wght@0,6..12,400;0,6..12,600;0,6..12,700;1,6..12,400&display=swap" rel="stylesheet">'
+        )
+        body_font = '"Nunito Sans","Segoe UI",system-ui,sans-serif'
 
     return f"""<!DOCTYPE html>
-<html lang="{html_lang}">
+<html lang="{html_lang}" dir="{html_dir}">
 <head>
 <meta charset="utf-8">
 <title>{escape(s['page_title'].format(asset=ctx['asset']))}</title>
+{font_links}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
 <style>
   :root {{ --bg:#0f1420; --card:#1a2130; --border:#2a3347; --text:#dbe2ef; --muted:#8b96ab; }}
   * {{ box-sizing: border-box; }}
   body {{ margin:0; background:var(--bg); color:var(--text);
-         font:14px/1.55 "Segoe UI", system-ui, sans-serif; padding:24px; }}
+         font:14px/1.55 {body_font}; padding:24px; }}
   h1 {{ font-size:22px; margin:0; }}
   h2 {{ font-size:16px; margin:34px 0 12px; color:#aab8d0; text-transform:uppercase;
         letter-spacing:.08em; border-bottom:1px solid var(--border); padding-bottom:6px; }}
@@ -646,30 +763,144 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
   .stats b {{ font-size:19px; display:block; font-family:Consolas, monospace; }}
   footer {{ margin-top:36px; color:var(--muted); font-size:12px;
             border-top:1px solid var(--border); padding-top:12px; }}
+
+  /* ---- Modern financial-panel theme (overrides the base rules above) ---- */
+  :root {{
+    --bg:#0a0d14; --card:#121826; --panel:#121826; --panel-2:#161d2c; --elev:#1b2334;
+    --border:#212b3e; --border-soft:#1a2231;
+    --text:#e8edf7; --muted:#8b97ae;
+    --accent:#4c9ffe; --accent-soft:#4c9ffe22;
+    --radius:14px;
+    --shadow:0 1px 2px rgba(0,0,0,.35), 0 12px 30px -14px rgba(0,0,0,.6);
+  }}
+  body {{
+    margin:0; padding:0; background:var(--bg); color:var(--text);
+    font:14px/1.6 {body_font};
+    background-image:radial-gradient(1200px 620px at 82% -12%, #16233b55, transparent 60%),
+                     radial-gradient(1000px 520px at -8% -6%, #10203a44, transparent 55%);
+    background-attachment:fixed;
+  }}
+  .appbar {{
+    position:sticky; top:0; z-index:30;
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:13px 28px; background:rgba(10,13,20,.82);
+    backdrop-filter:blur(10px); border-bottom:1px solid var(--border);
+  }}
+  .brand {{ display:flex; align-items:center; gap:14px; min-width:0; }}
+  .logo {{
+    flex:none; width:44px; height:44px; border-radius:12px; display:grid;
+    place-items:center; font-weight:800; font-size:14px; color:#04121f;
+    background:linear-gradient(135deg,#38bdf8,#4c9ffe);
+    box-shadow:0 6px 18px -6px #4c9ffe88;
+  }}
+  .appbar h1 {{ font-size:18px; font-weight:700; margin:0; }}
+  .appbar .subtitle {{ font-size:12px; margin-top:3px; color:var(--muted); }}
+  .kpi-strip {{ display:grid; grid-template-columns:repeat(5,1fr); gap:12px; padding:18px 28px 2px; }}
+  .kpi {{
+    background:linear-gradient(180deg,var(--panel-2),var(--panel));
+    border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px;
+    display:flex; flex-direction:column; gap:7px; box-shadow:var(--shadow);
+    position:relative; overflow:hidden;
+  }}
+  .kpi::before {{ content:""; position:absolute; top:0; bottom:0; left:0; width:3px;
+                  background:var(--accent-col,var(--accent)); }}
+  .kpi-label {{ font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }}
+  .kpi-value {{ font-size:18px; font-weight:700; line-height:1.2; }}
+  @media (max-width:1100px) {{ .kpi-strip {{ grid-template-columns:repeat(2,1fr); }} }}
+  @media (max-width:560px) {{ .kpi-strip {{ grid-template-columns:1fr; }} }}
+  .section-nav {{
+    position:sticky; top:71px; z-index:20; display:flex; gap:4px; overflow-x:auto;
+    padding:11px 22px; margin:10px 0 2px; background:rgba(10,13,20,.72);
+    backdrop-filter:blur(8px); border-top:1px solid var(--border-soft);
+    border-bottom:1px solid var(--border);
+  }}
+  .section-nav a {{
+    flex:none; color:var(--muted); text-decoration:none; font-size:12.5px; font-weight:600;
+    padding:6px 12px; border-radius:999px; white-space:nowrap; border:1px solid transparent;
+  }}
+  .section-nav a:hover {{ color:var(--text); background:var(--elev); border-color:var(--border); }}
+  .page {{ max-width:1460px; margin:0 auto; padding:8px 28px 40px; }}
+  h2, details.section {{ scroll-margin-top:150px; }}
+  h2 {{
+    font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.1em;
+    color:var(--text); margin:34px 0 14px; padding:0; border:0;
+    display:flex; align-items:center; gap:10px;
+  }}
+  h2::before {{ content:""; width:8px; height:8px; border-radius:2px;
+                background:var(--accent); box-shadow:0 0 0 4px var(--accent-soft); }}
+  .card {{
+    background:linear-gradient(180deg,var(--panel-2),var(--panel));
+    border:1px solid var(--border); border-radius:var(--radius); padding:18px;
+    box-shadow:var(--shadow);
+  }}
+  .grid {{ gap:16px; }}
+  .card h3 {{ color:#c4cfe4; }}
+  th {{ text-transform:uppercase; letter-spacing:.05em; font-size:11px; }}
+  th, td {{ border-bottom:1px solid var(--border-soft); }}
+  tbody tr:hover td, table tr:hover td {{ background:#ffffff06; }}
+  .pill {{ box-shadow:var(--shadow); }}
+  .badge.ok {{ background:#0f3d2a; color:#5fe0a3; }}
+  .badge.stale {{ background:#4a2f0a; color:#ffc266; }}
+  .badge.missing {{ background:#4a1414; color:#ff8f8f; }}
+  .bar {{ background:#26314a; }}
+  .bar-fill {{ background:linear-gradient(90deg,#4c9ffe,#38bdf8); }}
+  details.section {{ margin:22px 0; }}
+  details.section > summary {{
+    list-style:none; cursor:pointer; user-select:none; font-size:13px; font-weight:700;
+    text-transform:uppercase; letter-spacing:.1em; color:var(--text);
+    margin:0 0 14px; display:flex; align-items:center; gap:10px;
+  }}
+  details.section > summary::-webkit-details-marker {{ display:none; }}
+  details.section > summary::before {{
+    content:"\\25B8"; color:var(--accent); font-size:12px; transition:transform .15s ease;
+  }}
+  details.section[open] > summary::before {{ transform:rotate(90deg); }}
+  .overlay .ov-preset.active {{
+    background:linear-gradient(135deg,#2563eb,#4c9ffe); border-color:#5aa2ff;
+  }}
+  footer {{ margin-top:40px; }}
+  /* Scenario cards (ADR-0015) */
+  .grid.scn3 {{ grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); }}
+  .card.scn {{ border-top:3px solid var(--scn-col, #9fb0c9); }}
+  .scn-head {{ display:flex; justify-content:space-between; align-items:center;
+               gap:10px; flex-wrap:wrap; margin-bottom:8px; }}
+  .scn-title {{ font-weight:700; color:var(--scn-col, var(--text)); }}
+  .scn-tag {{ font-size:11px; padding:3px 10px; border-radius:999px;
+              background:var(--elev); color:var(--muted);
+              border:1px solid var(--border); white-space:nowrap; }}
+  .scn-tag.aligned {{ color:#5fe0a3; border-color:#2e7d5b; }}
+  .scn-thesis {{ font-size:13px; color:#c4cfe4; margin:0 0 10px; }}
+  .card.scn h4 {{ margin:12px 0 4px; font-size:11px; text-transform:uppercase;
+                  letter-spacing:.07em; color:var(--muted); }}
+  /* RTL polish for the Persian panel */
+  [dir="rtl"] .kpi::before {{ left:auto; right:0; }}
+  [dir="rtl"] .mono, [dir="rtl"] .num {{ direction:ltr; }}
+  [dir="rtl"] ul {{ padding-left:0; padding-right:20px; }}
 </style>
 </head>
 <body>
 
-<header>
-  <div>
-    <h1>{escape(s['h1'].format(asset=ctx['asset']))}</h1>
-    <div class="muted">{escape(s['subtitle'].format(
-        as_of=snap['as_of'], generated=ctx['generated'],
-        sources=', '.join(ctx['sources'])))}</div>
+<div class="appbar">
+  <div class="brand">
+    <div class="logo">{logo_text}</div>
+    <div>
+      <h1>{escape(s['h1'].format(asset=ctx['asset']))}</h1>
+      <div class="subtitle">{escape(s['subtitle'].format(
+          as_of=snap['as_of'], generated=ctx['generated'],
+          sources=', '.join(ctx['sources'])))}</div>
+    </div>
   </div>
-  <div class="headline">
-    <span class="pill" style="background:{bias_color}">{escape(s['pill_bias'].format(value=bias_display))}</span>
-    <span class="pill" style="background:#37474f">{escape(s['pill_confidence'].format(value=conf_display))}</span>
-    {balance_pill}
-  </div>
-</header>
+</div>
 
-<h2>{escape(s['sec_overview'])}</h2>
+<div class="kpi-strip">{kpi_html}</div>
+
+<nav class="section-nav" aria-label="{escape(s['nav_label'])}">{nav_html}</nav>
+
+<main class="page">
+
+<h2 id="overview">{escape(s['sec_overview'])}</h2>
 <div class="grid cols2">
   <div class="card">
-    <div class="ov-item"><span class="muted">{escape(s['ov_regime'])}</span><b>{escape(regime)}</b></div>
-    <div class="ov-item"><span class="muted">{escape(s['ov_balance'])}</span><b>{escape(balance_display)}</b></div>
-    <div class="ov-item"><span class="muted">{escape(s['ov_macro'])}</span><b>{escape(macro_display)}</b></div>
     <div class="ov-item"><span class="muted">{escape(s['ov_macro_relevance'])}</span><b>{escape(rel_display)}</b></div>
     <h3 style="margin-top:14px">{escape(s['ov_risks'])}</h3>{risks_html}
   </div>
@@ -679,10 +910,10 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
   </div>
 </div>
 
-<h2>{escape(s['sec_evidence'])}</h2>
+<h2 id="evidence">{escape(s['sec_evidence'])}</h2>
 <div class="grid facts">{fact_cards}</div>
 
-<h2>{escape(s['sec_narrative'])}</h2>
+<h2 id="narrative">{escape(s['sec_narrative'])}</h2>
 <div class="grid cols2">
   <div class="card">
     <h3>{escape(s['h_aligned'])}</h3>{_li(assess['supporting'], 'pos', s['none'])}
@@ -696,22 +927,29 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
   </div>
 </div>
 
-<h2>{escape(s['h_changed'])}</h2>
+<h2 id="scenarios">{escape(s['sec_scenarios'])}</h2>
+{scenarios_html}
+
+<h2 id="events">{escape(s['sec_events'])}</h2>
+{events_html}
+
+<h2 id="changed">{escape(s['h_changed'])}</h2>
 <div class="card">
   {state_cmp}
   {changes_html}
 </div>
 
-<h2>{escape(s['sec_evolution'])}</h2>
+<h2 id="evolution">{escape(s['sec_evolution'])}</h2>
 {evolution_html}
 
-<h2>{escape(s['sec_overlay'])}</h2>
+<h2 id="overlay">{escape(s['sec_overlay'])}</h2>
 {overlay_html}
 
-<h2>{escape(s['sec_charts'])}</h2>
+<h2 id="charts">{escape(s['sec_charts'])}</h2>
 <div class="grid charts">{chart_divs}</div>
 
-<h2>{escape(s['sec_status'])}</h2>
+<details id="status" class="section">
+<summary>{escape(s['sec_status'])}</summary>
 <div class="card">
   <div class="stats" style="margin-bottom:14px">
     <span><b>{totals['obs']:,}</b> {escape(s['stat_obs'])}</span>
@@ -728,8 +966,10 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     {status_rows}
   </table>
 </div>
+</details>
 
-<h2>{escape(s['sec_quality'])}</h2>
+<details id="quality" class="section">
+<summary>{escape(s['sec_quality'])}</summary>
 <div class="card">
   <table>
     <tr><th>{escape(s['th_when'])}</th><th>{escape(s['th_series'])}</th>
@@ -737,13 +977,17 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     {issue_rows}
   </table>
 </div>
+</details>
 
-<h2>{escape(s['sec_capabilities'])}</h2>
+<details id="capabilities" class="section">
+<summary>{escape(s['sec_capabilities'])}</summary>
 <div class="grid caps">{cap_cards}</div>
+</details>
 
 <footer>
   {escape(s['footer'])}
 </footer>
+</main>
 
 <script>
 const CHARTS = {json.dumps(chart_configs)};
@@ -752,8 +996,8 @@ const OVERLAY_Y = {json.dumps(s['overlay_y'])};
 const OVERLAY_HINTS = {json.dumps(overlay_hints)};
 const OVERLAY_HINT_FMT = {json.dumps(overlay_hint_fmt)};
 const OVERLAY_DEFAULT = {json.dumps(default_preset)};
-Chart.defaults.color = "#8b96ab";
-Chart.defaults.borderColor = "#2a3347";
+Chart.defaults.color = "#8b97ae";
+Chart.defaults.borderColor = "#212b3e";
 for (const c of CHARTS) {{
   new Chart(document.getElementById("chart_" + c.id), {{
     type: "line",

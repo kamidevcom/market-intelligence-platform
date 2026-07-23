@@ -88,16 +88,13 @@ China manufacturing PMI and crude oil import values come from **chinadata.live**
 
 Production numbers come from the **EIA STEO API** (`COPR_OPEC`, monthly, Mbbl/d) through the existing EIA connector; forecast months are excluded at ingest so only historical facts are stored. A curated OPEC+ decision/event log (meeting outcomes, quota changes) is deferred to Phase 4, when the Event model is introduced for all event types.
 
-### 1.7 News & Geopolitical Events (Phase 4) — candidates, not decided
+### 1.7 News & Geopolitical Events (Phase 4) — curated first (ADR-0014)
 
-| Option | Free tier reality (2026) | Character |
-|---|---|---|
-| GDELT | Unlimited, free | Research-grade global event/news database; requires real data engineering; no clean headline feed |
-| Finnhub news | 60 calls/min free | English, ticker-tagged, normalized sentiment |
-| Marketaux | 100 req/day, 3 articles/req | Entity-tagged financial news, very tight free tier |
-| NewsAPI.org | Dev-only free tier (24h delay, no production) | Not viable for production free |
-
-This is the most expensive/limited data category — as anticipated, it stays in Phase 4 and does not block anything earlier. Geopolitical *event* tracking may end up as a curated, human-in-the-loop event log with news enrichment, which fits the platform philosophy (ADR-0004) anyway.
+Phase 4 **starts** with a human-curated event log (`mip event add`), not a news
+API. Event types: OPEC_DECISION, GEOPOLITICAL, SUPPLY_SHOCK, DEMAND_SHOCK,
+POLICY, OTHER. Active high-importance events may add at most one capped vote
+to the composite bias; all active events appear in the narrative and dashboard.
+Automated news ingestion / event extraction remains an open decision.
 
 ---
 
@@ -105,9 +102,9 @@ This is the most expensive/limited data category — as anticipated, it stays in
 
 **Decided now (ADR-0009):** Phase 1 runs on exactly four connectors — `yfinance` (CL=F, ^OVX), EIA API v2, FRED, CFTC COT (Socrata). All free; two require free registered keys (EIA, FRED).
 
-**Decided since (ADR-0011, ADR-0012, ADR-0013):** OPEC production via EIA STEO (history only); market structure via a computed second-month Yahoo ticker (M1−M2 calendar spread); Phase 3 macro via chinadata.live (China PMI + crude imports) and a curated FRED recession set (`T10Y2Y`, `NFCI`, `UNRATE`).
+**Decided since (ADR-0011 … ADR-0014):** OPEC via EIA STEO; M1−M2 market structure; Phase 3 China/recession macro; Phase 4 curated event log (news API still open).
 
-**Open (decided at the phase that needs them):** full futures curve source, news provider, geopolitical event methodology. Also still open per the master document: web framework, frontend, LLM approach.
+**Open (decided at the phase that needs them):** full futures curve source, news API / automated event extraction, web framework, frontend, LLM approach.
 
 ---
 
@@ -193,6 +190,8 @@ The narrative is built from a **market state snapshot**: for each input, a deriv
 | Narrative snapshot | Daily after price job; extra run after EIA job | The two events that change the picture |
 
 Scheduling principle: jobs are idempotent pulls ("fetch everything newer than what I have"), so missed runs self-heal on the next run. No streaming, no queues — cron-grade scheduling is sufficient for these frequencies (avoid overengineering, master doc §7).
+
+**Windows:** `scripts/daily_refresh.ps1` runs ingest → narrative → dashboard. Install once with `scripts/install_scheduled_task.ps1` (default 22:30 local). Logs land in `logs/`. Uninstall with `scripts/uninstall_scheduled_task.ps1`.
 
 ---
 

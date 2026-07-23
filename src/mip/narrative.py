@@ -47,6 +47,9 @@ MACRO_MAP: dict[str, dict[str, int]] = {
 }
 MACRO_CONTRIBUTION_CAP = 2
 
+# Active high-importance curated events may add at most one vote (ADR-0014).
+EVENT_CONTRIBUTION_CAP = 1
+
 BIAS_LABELS = [
     (4, "bullish"),
     (2, "moderately bullish"),
@@ -185,6 +188,31 @@ def _macro_relevance(snapshot: dict[str, Any], balance: dict[str, Any],
     return {"label": "moderate", "reasons": reasons}
 
 
+def _event_contribution(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Weak, capped directional vote from high-importance active events."""
+    events = [e for e in snapshot.get("events", [])
+              if e.get("status", "active") == "active"]
+    votes = 0
+    high = []
+    for e in events:
+        if e.get("importance") != "high":
+            continue
+        high.append(e)
+        if e.get("polarity") == "bullish":
+            votes += 1
+        elif e.get("polarity") == "bearish":
+            votes -= 1
+    contribution = max(-EVENT_CONTRIBUTION_CAP,
+                       min(EVENT_CONTRIBUTION_CAP, votes))
+    return {
+        "active": len(events),
+        "high_importance": len(high),
+        "votes": votes,
+        "contribution": contribution,
+        "events": events,
+    }
+
+
 # Core signals whose disagreement is worth naming explicitly in confidence.
 CORE_SIGNALS = ("price_trend", "market_structure", "inventories", "positioning",
                 "china_pmi")
@@ -220,8 +248,10 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
     balance = _fundamental_balance(snapshot)
     macro = _macro_balance(snapshot)
     relevance = _macro_relevance(snapshot, balance, macro)
+    events = _event_contribution(snapshot)
     score += balance["contribution"]
     score += macro["contribution"]
+    score += events["contribution"]
 
     directional = [f for f in snapshot["facts"]
                    if (f["id"] in SIGNAL_MAP or f["id"] in FUNDAMENTAL_MAP
@@ -303,6 +333,13 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
     elif relevance["label"] == "secondary":
         conf_up.append("macro relevance secondary: " + relevance["reasons"][0])
 
+    if events["high_importance"]:
+        conf_down.append(
+            f"{events['high_importance']} high-importance curated event(s) are active "
+            f"(human judgment required; ADR-0014)")
+    elif events["active"]:
+        conf_up.append(f"{events['active']} curated event(s) on the board (context only)")
+
     if len(conf_down) >= 3 or n_signals < 2:
         confidence = "Low"
     elif conf_down and len(conf_down) > len(conf_up):
@@ -320,6 +357,7 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
         "fundamental_balance": balance,
         "macro_balance": macro,
         "macro_relevance": relevance,
+        "event_contribution": events,
         # Ranked driver objects (strongest first) for the dashboard/analysis.
         "drivers_bullish": bullish,
         "drivers_bearish": bearish,
@@ -433,6 +471,13 @@ def render(snapshot: dict[str, Any], assessment: dict[str, Any],
         lines.append(f"Macro relevance: {relevance['label']}")
         for reason in relevance.get("reasons", [])[:2]:
             lines.append(f"  . {reason}")
+    events = snapshot.get("events") or []
+    if events:
+        lines.append(f"Active curated events: {len(events)}")
+        for e in events[:5]:
+            lines.append(
+                f"  ! [{e['event_date']}] {e['event_type']} / {e['polarity']} / "
+                f"{e['importance']}: {e['title']}")
     lines.append("")
 
     if assessment["supporting"]:

@@ -17,5 +17,7 @@ Lightweight records of significant product and technical decisions. Format: Cont
 | [0011](0011-opec-data-source.md) | OPEC+ production data via EIA STEO (history only) | Accepted |
 | [0012](0012-market-structure-source.md) | Futures market structure via computed second-month Yahoo ticker | Accepted |
 | [0013](0013-phase3-macro-sources.md) | Phase 3 macro sources — China via chinadata.live, recession via FRED | Accepted |
+| [0014](0014-curated-event-log.md) | Phase 4 starts with a curated event log (not a news API) | Accepted |
+| [0015](0015-scenario-engine.md) | Rule-based scenario engine and explicit contradiction detection | Accepted |
 
 When a decision is superseded, keep the old ADR and add a new one that references it. Do not silently rewrite history.

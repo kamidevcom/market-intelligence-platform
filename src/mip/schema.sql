@@ -54,3 +54,21 @@ CREATE TABLE IF NOT EXISTS quality_issues (
     issue_type TEXT NOT NULL,              -- stale | divergence | jump | gap | missing_source
     detail     TEXT NOT NULL
 );
+
+-- Curated analyst event log (Phase 4 start, ADR-0014). No news API yet.
+CREATE TABLE IF NOT EXISTS events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at  TEXT NOT NULL,
+    event_date  TEXT NOT NULL,             -- ISO YYYY-MM-DD (announcement / occurrence)
+    event_type  TEXT NOT NULL,             -- OPEC_DECISION | GEOPOLITICAL | ...
+    asset       TEXT NOT NULL,             -- e.g. WTI
+    title       TEXT NOT NULL,
+    summary     TEXT NOT NULL,
+    polarity    TEXT NOT NULL,             -- bullish | bearish | mixed | unclear
+    importance  TEXT NOT NULL,             -- low | medium | high
+    status      TEXT NOT NULL DEFAULT 'active',  -- active | resolved
+    source      TEXT NOT NULL DEFAULT 'curated',
+    resolved_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_asset_status ON events(asset, status, event_date);

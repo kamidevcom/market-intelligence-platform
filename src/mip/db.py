@@ -186,3 +186,54 @@ def record_issue(conn: sqlite3.Connection, series_id: str | None,
         (utcnow_iso(), series_id, issue_type, detail),
     )
     conn.commit()
+
+
+# --- Curated events (ADR-0014) -------------------------------------------------
+
+EVENT_TYPES = ("OPEC_DECISION", "GEOPOLITICAL", "SUPPLY_SHOCK",
+               "DEMAND_SHOCK", "POLICY", "OTHER")
+EVENT_POLARITIES = ("bullish", "bearish", "mixed", "unclear")
+EVENT_IMPORTANCE = ("low", "medium", "high")
+EVENT_STATUSES = ("active", "resolved")
+
+
+def insert_event(conn: sqlite3.Connection, *, event_date: str, event_type: str,
+                 asset: str, title: str, summary: str, polarity: str,
+                 importance: str, source: str = "curated") -> int:
+    cur = conn.execute(
+        """INSERT INTO events
+           (created_at, event_date, event_type, asset, title, summary,
+            polarity, importance, status, source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)""",
+        (utcnow_iso(), event_date, event_type, asset, title, summary,
+         polarity, importance, source),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def resolve_event(conn: sqlite3.Connection, event_id: int) -> bool:
+    cur = conn.execute(
+        "UPDATE events SET status='resolved', resolved_at=? "
+        "WHERE id=? AND status='active'",
+        (utcnow_iso(), event_id),
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def list_events(conn: sqlite3.Connection, asset: str,
+                status: str | None = "active", limit: int = 50) -> list[dict]:
+    if status:
+        rows = conn.execute(
+            "SELECT * FROM events WHERE asset=? AND status=? "
+            "ORDER BY event_date DESC, id DESC LIMIT ?",
+            (asset, status, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM events WHERE asset=? "
+            "ORDER BY event_date DESC, id DESC LIMIT ?",
+            (asset, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]

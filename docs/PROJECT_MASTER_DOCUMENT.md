@@ -2,7 +2,7 @@
 
 ## Project Master Document & AI Development Context
 
-**Status:** Phase 3 delivered (slim China-focused macro); Phase 4 next
+**Status:** Phase 4 in progress (curated event log, ADR-0014); first Phase-6 slice delivered (scenario engine, ADR-0015)
 **Primary Market:** Crude Oil — WTI (CL)
 **Architecture:** Asset-Agnostic / Extensible
 **Primary User:** Professional Market Analyst / Professional Trader
@@ -1063,17 +1063,22 @@ Understand the macro environment affecting oil — without burying the fundament
 
 Priority: High
 
-Add:
+**Started with a curated event log (ADR-0014), not a news API:**
+
+* CLI: `mip event add` / `mip events` / `mip event resolve`
+* Event types: OPEC_DECISION, GEOPOLITICAL, SUPPLY_SHOCK, DEMAND_SHOCK, POLICY, OTHER
+* Active events surface in narrative + dashboard; high-importance events contribute at most one capped bias vote
+* Daily Windows Task Scheduler job (`scripts/daily_refresh.ps1`) so bias history accumulates
+
+Still later in this phase (open):
 
 * News ingestion
-* Event extraction
-* Event classification
-* Geopolitical event tracking
-* Event-to-market impact analysis
+* Event extraction / classification automation
+* Event-to-market impact analysis beyond the curated polarity
 
 Goal:
 
-Connect real-world events with potential oil-market consequences.
+Connect real-world events with potential oil-market consequences — starting from human judgment, not opaque feeds.
 
 ---
 
@@ -1100,15 +1105,21 @@ Create a unified analytical layer.
 
 Priority: Critical
 
-Build:
+**First slice delivered early (ADR-0015, vertical-slice principle):**
+
+* Rule-based scenario engine — bullish / bearish / base paths with
+  evidence, catalysts, and invalidation conditions, built purely from the
+  stored snapshot (`mip scenarios` + dashboard section)
+* Contradiction detection as first-class structured output (core-signal
+  conflicts, fundamentals vs. macro, price vs. physical balance)
+
+Already present from earlier phases: key drivers, driver ranking,
+qualitative confidence assessment.
+
+Still open in this phase:
 
 * Market narrative (full version)
-* Key drivers
-* Driver ranking
-* Scenario generation
-* Risk analysis
-* Confidence assessment
-* Contradiction detection
+* Deeper risk analysis
 
 Goal:
 
