@@ -16,5 +16,6 @@ Lightweight records of significant product and technical decisions. Format: Cont
 | [0010](0010-tech-stack-phase1.md) | Phase 1 tech stack — Python + SQLite | Accepted |
 | [0011](0011-opec-data-source.md) | OPEC+ production data via EIA STEO (history only) | Accepted |
 | [0012](0012-market-structure-source.md) | Futures market structure via computed second-month Yahoo ticker | Accepted |
+| [0013](0013-phase3-macro-sources.md) | Phase 3 macro sources — China via chinadata.live, recession via FRED | Accepted |
 
 When a decision is superseded, keep the old ADR and add a new one that references it. Do not silently rewrite history.

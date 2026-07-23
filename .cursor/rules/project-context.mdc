@@ -28,9 +28,9 @@ A professional market intelligence and decision-support platform for **WTI crude
 
 ## Decided vs. open — do not assume
 
-Decided (see ADRs 0009–0012): Phase 1 sources are Yahoo Finance (`CL=F`, `^OVX`), EIA API v2, FRED, CFTC COT; stack is Python 3.13 + SQLite (`src/mip/`, CLI `mip`), storage layer isolated in `src/mip/db.py` for a later Postgres migration. OPEC production comes from EIA STEO history only (ADR-0011); market structure (M1−M2 spread) from a computed second-month Yahoo ticker (ADR-0012).
+Decided (see ADRs 0009–0013): Phase 1 sources are Yahoo Finance (`CL=F`, `^OVX`), EIA API v2, FRED, CFTC COT; stack is Python 3.13 + SQLite (`src/mip/`, CLI `mip`), storage layer isolated in `src/mip/db.py` for a later Postgres migration. OPEC production comes from EIA STEO history only (ADR-0011); market structure (M1−M2 spread) from a computed second-month Yahoo ticker (ADR-0012); Phase 3 China PMI/imports via chinadata.live and recession set via FRED (ADR-0013).
 
-Still open: news/geopolitical provider, China source, full futures curve (M1–M12), web framework, frontend, LLM integration. Decide via ADR when the relevant phase starts; do not pick silently during implementation.
+Still open: news/geopolitical provider, full futures curve (M1–M12), web framework, frontend, LLM integration. Decide via ADR when the relevant phase starts; do not pick silently during implementation.
 
 ## Language
 

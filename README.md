@@ -1,6 +1,6 @@
 # Market Intelligence Platform
 
-**Status:** Phase 2 delivered (fundamental depth + analytical deepening live)  
+**Status:** Phase 3 delivered (slim China-focused macro + recession risk)  
 **Primary market:** Crude Oil — WTI (CL)  
 **Architecture:** Oil-focused domain expertise, asset-agnostic core  
 **Stack:** Python 3.13 · SQLite · CLI + static HTML dashboard  
@@ -39,7 +39,7 @@ End-to-end path: **ingest → normalize → quality checks → market-state snap
 | Market structure | M1−M2 calendar spread → contango/backwardation fact with trend, history percentile, and spot-basis detail |
 | Fundamentals | Full EIA weekly set: commercial crude, Cushing, SPR, gasoline/distillate stocks, US production, refinery utilization, imports/exports — plus monthly OPEC production (EIA STEO, history only) |
 | Seasonal analytics | Stock levels normalized against 5-year same-calendar-week averages/ranges (11-year EIA lookback); direction comes from seasonal deviation, not raw weekly deltas |
-| Macro | Broad USD index, fed funds; WTI spot as futures cross-check via FRED |
+| Macro | Broad USD, fed funds; Phase 3: China PMI + China crude import value (chinadata.live), US 10y−2y curve, NFCI, unemployment (FRED); capped macro contribution + macro-relevance label |
 | Positioning | CFTC COT managed-money net + open interest (official API + validated mirror fallback) |
 | Storage | SQLite: append-only observations, revision flags, raw payloads, snapshots **with their assessments** (bias history is queryable data) |
 | Intelligence | Rule-based bias with supporting **and** counteracting evidence, ranked by a transparent strength measure (percentile extremity / seasonal deviation); structured supply/demand balance (tightening / loosening / mixed) with capped contribution to the composite; qualitative confidence (Low–High) with explicit reasons incl. named signal conflicts; change detection vs prior snapshot |
@@ -165,8 +165,9 @@ Everything in this repository is written in **English** so it can be used direct
 |---|---|---|
 | 0 | Product definition + data architecture | Done |
 | 1 | Vertical slice: data → narrative → dashboard | Done |
-| 2 | Fundamental depth (full EIA, OPEC+) + analytical deepening (seasonality, market structure, bias history, driver ranking) | **Done** |
-| 3 | Macro depth — slim, China-focused (PMI, crude imports, recession indicators); broad macro stays out by design | Next |
+| 2 | Fundamental depth (full EIA, OPEC+) + analytical deepening (seasonality, market structure, bias history, driver ranking) | Done |
+| 3 | Macro depth — slim, China-focused (PMI, crude imports, recession indicators) | **Done** |
+| 4 | News & geopolitical intelligence | Next |
 | 4 | News & geopolitical intelligence | Planned |
 | 5–6 | Unified analytics + full intelligence engine | Planned |
 | 7 | Professional web dashboard | Planned |

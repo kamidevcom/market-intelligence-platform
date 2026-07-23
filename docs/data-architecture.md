@@ -64,31 +64,25 @@ All series IDs above were verified against the live API on 2026-07-22 (`scripts/
 
 **Lookback:** EIA series are ingested with an ~11-year first-fetch window (`SOURCE_LOOKBACK_DAYS` in `config.py`) so that every weekly stock fact can be normalized against a full 5-year seasonal baseline (same-calendar-week average/min/max of prior years). Market/macro dailies keep the default 5-year window. If a series' stored history starts later than the configured lookback, the next ingest backfills it automatically (the append-only store absorbs the overlap).
 
-### 1.4 Macro (Phase 1 subset, Phase 3 full)
+### 1.4 Macro (Phase 1 subset + Phase 3 slim)
 
-Source: **FRED API** — official, free key, effectively unlimited for our volume.
+Source: **FRED API** for US macro; **chinadata.live** for China (ADR-0013).
 
 | Data | Series ID | Cadence | Phase |
 |---|---|---|---|
 | Broad US dollar index | `DTWEXBGS` | Daily | **1** |
 | Effective federal funds rate | `DFF` | Daily | **1** |
-| 10-year Treasury yield | `DGS10` | Daily | 3 |
-| CPI (headline) | `CPIAUCSL` | Monthly | 3 |
-| 10-year breakeven inflation | `T10YIE` | Daily | 3 |
-| US industrial production | `INDPRO` | Monthly | 3 |
-| Unemployment rate | `UNRATE` | Monthly | 3 |
-| Chicago Fed financial conditions | `NFCI` | Weekly | 3 |
-| VIX | `VIXCLS` | Daily | 3 |
+| 10y−2y Treasury spread | `T10Y2Y` | Daily | **3** |
+| Chicago Fed financial conditions | `NFCI` | Weekly | **3** |
+| US unemployment rate | `UNRATE` | Monthly | **3** |
+| China manufacturing PMI | chinadata `china-pmi` | Monthly | **3** |
+| China crude import value (HS 270900) | chinadata `hs-270900-import` | Monthly | **3** |
 
-### 1.5 China Demand (Phase 3) — candidates, not decided
+Broad FRED expansion (CPI catalogue, INDPRO, VIX as a full suite, etc.) stays out of scope by design — Phase 3 is slim and China/recession-focused.
 
-| Option | Notes |
-|---|---|
-| NBS official portal (via `nbsc`-style client) | Authoritative (PMI, industrial production) but the API transport has broken twice in 2026; fragile |
-| chinadata.live | Free keyless REST over NBS/GACC data incl. monthly crude imports; third-party, unverified longevity |
-| FRED / World Bank China series | Stable but lower frequency and coverage |
+### 1.5 China Demand (Phase 3) — decided (ADR-0013)
 
-Decision deferred to Phase 3 planning. Requirement to satisfy: monthly China manufacturing PMI + crude oil import volumes, with a source we can trust or cross-check.
+China manufacturing PMI and crude oil import values come from **chinadata.live** (free, no key): NBS PMI via `/api/v2/data/china-pmi`, GACC HS 270900 import totals via `/api/v2/trade/hs/270900?flow=import` (stored as USD billions). Third-party longevity is unverified; the connector is isolated so a replacement is a one-file change.
 
 ### 1.6 OPEC+ (Phase 2) — decided (ADR-0011)
 
@@ -111,9 +105,9 @@ This is the most expensive/limited data category — as anticipated, it stays in
 
 **Decided now (ADR-0009):** Phase 1 runs on exactly four connectors — `yfinance` (CL=F, ^OVX), EIA API v2, FRED, CFTC COT (Socrata). All free; two require free registered keys (EIA, FRED).
 
-**Decided since (ADR-0011, ADR-0012):** OPEC production via EIA STEO (history only); market structure via a computed second-month Yahoo ticker (M1−M2 calendar spread).
+**Decided since (ADR-0011, ADR-0012, ADR-0013):** OPEC production via EIA STEO (history only); market structure via a computed second-month Yahoo ticker (M1−M2 calendar spread); Phase 3 macro via chinadata.live (China PMI + crude imports) and a curated FRED recession set (`T10Y2Y`, `NFCI`, `UNRATE`).
 
-**Open (decided at the phase that needs them):** full futures curve source, China source, news provider, geopolitical event methodology. Also still open per the master document: web framework, frontend, LLM approach.
+**Open (decided at the phase that needs them):** full futures curve source, news provider, geopolitical event methodology. Also still open per the master document: web framework, frontend, LLM approach.
 
 ---
 

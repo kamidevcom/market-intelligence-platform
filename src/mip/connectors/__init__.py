@@ -24,6 +24,12 @@ class ConnectorResult:
 
 
 def get_connectors() -> dict[str, object]:
-    from . import cftc, eia, fred, yahoo
+    from . import chinadata, cftc, eia, fred, yahoo
 
-    return {"yahoo": yahoo, "fred": fred, "eia": eia, "cftc": cftc}
+    return {
+        "yahoo": yahoo,
+        "fred": fred,
+        "eia": eia,
+        "cftc": cftc,
+        "chinadata": chinadata,
+    }

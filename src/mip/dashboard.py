@@ -51,6 +51,127 @@ def _to_points(frame: pd.Series) -> tuple[list[str], list[float | None]]:
             [round(float(v), 4) for v in frame.values])
 
 
+def _normalize_0_100(values: list[float | None]) -> list[float | None]:
+    """Map a series onto 0..100 within its own window so heterogeneous units overlay."""
+    nums = [v for v in values if v is not None]
+    if len(nums) < 2:
+        return [None] * len(values)
+    lo, hi = min(nums), max(nums)
+    if hi == lo:
+        return [50.0 if v is not None else None for v in values]
+    return [None if v is None else round((v - lo) / (hi - lo) * 100, 2) for v in values]
+
+
+# Catalog of overlayable series: (id, english title, unit, color, default_on).
+OVERLAY_SERIES: list[tuple[str, str, str, str, bool]] = [
+    ("wti.price.close", "WTI Front-Month Close (CL=F)", "USD/bbl", "#4fc3f7", True),
+    ("wti.price.spot", "WTI Spot, Cushing", "USD/bbl", "#7986cb", False),
+    ("structure", "M1-M2 Calendar Spread", "USD/bbl", "#fff176", False),
+    ("wti.vol.ovx", "Implied Volatility (OVX)", "index", "#ef5350", False),
+    ("wti.inventory.us_commercial", "US Commercial Crude Inventories", "kbbl", "#66bb6a", True),
+    ("wti.inventory.cushing", "Cushing Crude Stocks", "kbbl", "#4db6ac", False),
+    ("wti.inventory.spr", "Strategic Petroleum Reserve", "kbbl", "#a1887f", False),
+    ("wti.inventory.gasoline", "US Gasoline Stocks", "kbbl", "#f06292", False),
+    ("wti.inventory.distillate", "US Distillate Stocks", "kbbl", "#ce93d8", False),
+    ("wti.supply.us_production", "US Crude Production", "kbbl/d", "#ffd54f", False),
+    ("wti.supply.opec_production", "OPEC Crude Production (EIA STEO)", "Mbbl/d", "#ffab91", False),
+    ("wti.supply.refinery_util", "Refinery Utilization", "%", "#90caf9", False),
+    ("wti.trade.imports", "US Crude Imports", "kbbl/d", "#80cbc4", False),
+    ("wti.trade.exports", "US Crude Exports", "kbbl/d", "#bcaaa4", False),
+    ("wti.positioning.mm_net", "Managed Money Net Positioning", "contracts", "#26c6da", False),
+    ("wti.positioning.open_interest", "Open Interest (WTI futures)", "contracts", "#8d6e63", False),
+    ("macro.usd.broad", "Broad US Dollar Index", "index", "#9ccc65", False),
+    ("macro.rates.fedfunds", "Effective Fed Funds Rate", "%", "#ff8a65", False),
+    ("macro.rates.t10y2y", "US 10y-2y Treasury Spread", "percent", "#81d4fa", False),
+    ("macro.financial.nfci", "US Financial Conditions (NFCI)", "index", "#ffcc80", False),
+    ("macro.labor.unrate", "US Unemployment Rate", "%", "#ef9a9a", False),
+    ("macro.china.pmi", "China Manufacturing PMI", "index", "#a5d6a7", False),
+    ("macro.china.crude_imports", "China Crude Import Value", "bln USD", "#80cbc4", False),
+]
+
+# Preset overlays: analytical combinations (ids match overlay series after "." -> "_").
+# "custom" is handled in the UI as free checkbox mode, not listed here as series.
+OVERLAY_PRESETS: list[dict[str, Any]] = [
+    {
+        "id": "fundamentals",
+        "series": ["wti_price_close", "wti_inventory_us_commercial", "structure"],
+    },
+    {
+        "id": "structure",
+        "series": ["wti_price_close", "structure"],
+    },
+    {
+        "id": "volatility",
+        "series": ["wti_price_close", "wti_vol_ovx"],
+    },
+    {
+        "id": "positioning",
+        "series": ["wti_price_close", "wti_positioning_mm_net"],
+    },
+    {
+        "id": "dollar",
+        "series": ["wti_price_close", "macro_usd_broad"],
+    },
+    {
+        "id": "demand",
+        "series": ["wti_supply_refinery_util", "wti_inventory_gasoline",
+                   "wti_inventory_distillate"],
+    },
+    {
+        "id": "supply",
+        "series": ["wti_supply_us_production", "wti_inventory_us_commercial"],
+    },
+    {
+        "id": "china",
+        "series": ["wti_price_close", "macro_china_pmi", "macro_china_crude_imports"],
+    },
+    {
+        "id": "recession",
+        "series": ["wti_price_close", "macro_rates_t10y2y", "macro_financial_nfci",
+                   "macro_labor_unrate"],
+    },
+]
+
+
+def _build_overlay(conn: sqlite3.Connection, close: pd.Series) -> dict[str, Any]:
+    """Build an interactive overlay catalog: union date axis + normalized series."""
+    frames: dict[str, pd.Series] = {}
+    for sid, _title, _unit, _color, _default in OVERLAY_SERIES:
+        if sid == "structure":
+            m2 = db.series_frame(conn, "wti.price.m2_close")
+            if not m2.empty and not close.empty:
+                common = close.index.intersection(m2.index)
+                if len(common) >= 3:
+                    frames[sid] = (close[common] - m2[common]).sort_index()
+            continue
+        frame = _chart_series(conn, sid)
+        if not frame.empty:
+            frames[sid] = frame
+
+    if not frames:
+        return {"labels": [], "series": []}
+
+    # Common date axis so daily and weekly series can share one chart.
+    all_dates = sorted({ts.date().isoformat() for fr in frames.values() for ts in fr.index})
+    series_out: list[dict[str, Any]] = []
+    for sid, title, unit, color, default_on in OVERLAY_SERIES:
+        fr = frames.get(sid)
+        if fr is None:
+            continue
+        by_date = {ts.date().isoformat(): float(v) for ts, v in fr.items()}
+        raw = [round(by_date[d], 4) if d in by_date else None for d in all_dates]
+        series_out.append({
+            "id": sid.replace(".", "_"),
+            "title": title,
+            "unit": unit,
+            "color": color,
+            "default": default_on,
+            "raw": raw,
+            "norm": _normalize_0_100(raw),
+        })
+    return {"labels": all_dates, "series": series_out}
+
+
 def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
                     assessment: dict[str, Any], changes: list[str],
                     prev_assessment: dict[str, Any] | None = None,
@@ -107,6 +228,11 @@ def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
         ("wti.positioning.open_interest", "Open Interest (WTI futures)", "contracts", "#8d6e63"),
         ("macro.usd.broad", "Broad US Dollar Index", "index", "#9ccc65"),
         ("macro.rates.fedfunds", "Effective Fed Funds Rate", "%", "#ff8a65"),
+        ("macro.rates.t10y2y", "US 10y-2y Treasury Spread", "%", "#81d4fa"),
+        ("macro.financial.nfci", "US Financial Conditions (NFCI)", "index", "#ffcc80"),
+        ("macro.labor.unrate", "US Unemployment Rate", "%", "#ef9a9a"),
+        ("macro.china.pmi", "China Manufacturing PMI", "index", "#a5d6a7"),
+        ("macro.china.crude_imports", "China Crude Import Value", "bln USD", "#80cbc4"),
         ("wti.price.spot", "WTI Spot, Cushing (cross-check)", "USD/bbl", "#7986cb"),
     ]
     for sid, title, unit, color in simple_charts:
@@ -180,6 +306,7 @@ def collect_context(conn: sqlite3.Connection, snapshot: dict[str, Any],
         "changes": changes,
         "history": history_rows or [],
         "charts": charts,
+        "overlay": _build_overlay(conn, close),
         "status_rows": status_rows,
         "totals": dict(totals),
         "recent_issues": [dict(r) for r in recent_issues],
@@ -238,6 +365,8 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     html_lang = "fa" if lang == "fa" else "en"
     facts_by_id = {f["id"]: f for f in snap["facts"]}
     bal = assess.get("fundamental_balance") or {}
+    macro_bal = assess.get("macro_balance") or {}
+    macro_rel = assess.get("macro_relevance") or {}
 
     # --- Market overview -----------------------------------------------------
     pt = facts_by_id.get("price_trend")
@@ -246,6 +375,10 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
     regime = s[regime_key]
     balance_key = bal["label"] if bal.get("present") else "unknown (no fundamental data)"
     balance_display = i18n.t_balance(balance_key, lang)
+    macro_key = macro_bal["label"] if macro_bal.get("present") else "unknown (no Phase-3 macro data)"
+    macro_display = i18n.t_macro_balance(macro_key, lang)
+    rel_key = macro_rel.get("label") or "unavailable"
+    rel_display = i18n.t_macro_relevance(rel_key, lang)
 
     risks: list[str] = []
     vol_fact = facts_by_id.get("implied_vol") or facts_by_id.get("realized_vol")
@@ -339,6 +472,71 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
                        f"<canvas id='chart_{c['id']}'></canvas></div>")
         chart_configs.append(c)
 
+    # --- Overlay: presets + custom checkbox panel -----------------------------
+    overlay = ctx.get("overlay") or {"labels": [], "series": []}
+    overlay_series = []
+    available_ids = set()
+    for ser in overlay.get("series", []):
+        ss = dict(ser)
+        ss["title"] = i18n.t_chart_title(ser["id"], ser["title"], lang)
+        overlay_series.append(ss)
+        available_ids.add(ser["id"])
+    overlay_payload = {"labels": overlay.get("labels", []), "series": overlay_series}
+
+    # Only expose presets whose series are actually present in the data.
+    presets_for_js = []
+    preset_btns = ""
+    for p in OVERLAY_PRESETS:
+        ids = [sid for sid in p["series"] if sid in available_ids]
+        if len(ids) < 2:
+            continue
+        presets_for_js.append({"id": p["id"], "series": ids})
+        label = s[f"overlay_preset_{p['id']}"]
+        hint = s[f"overlay_preset_{p['id']}_hint"]
+        preset_btns += (
+            f"<button type='button' class='ov-preset' data-preset='{escape(p['id'])}' "
+            f"title='{escape(hint)}'>{escape(label)}</button>"
+        )
+    preset_btns += (
+        f"<button type='button' class='ov-preset' data-preset='custom'>"
+        f"{escape(s['overlay_custom'])}</button>"
+    )
+    overlay_payload["presets"] = presets_for_js
+
+    checks = ""
+    for ser in overlay_series:
+        checks += (
+            f"<label class='ov-check' style='--c:{escape(ser['color'])}'>"
+            f"<input type='checkbox' data-overlay-id='{escape(ser['id'])}'>"
+            f"<span>{escape(ser['title'])}</span>"
+            f"<span class='unit'>{escape(ser['unit'])}</span></label>"
+        )
+    if not overlay_series:
+        overlay_html = (f"<div class='card'><p class='muted'>{escape(s['no_data'])}</p></div>")
+    else:
+        overlay_html = f"""
+<div class="card overlay">
+  <p class="muted" style="margin-top:0">{escape(s['overlay_hint'])}</p>
+  <div class="ov-presets" role="group" aria-label="{escape(s['overlay_presets_label'])}">
+    {preset_btns}
+  </div>
+  <p id="ov-hint" class="muted ov-active-hint"></p>
+  <div id="ov-custom" class="ov-custom" hidden>
+    <div class="ov-toolbar">
+      <button type="button" id="ov-all">{escape(s['overlay_select_all'])}</button>
+      <button type="button" id="ov-clear">{escape(s['overlay_clear'])}</button>
+    </div>
+    <div class="ov-checks">{checks}</div>
+  </div>
+  <canvas id="chart_overlay" height="120"></canvas>
+  <p id="ov-empty" class="muted" style="display:none">{escape(s['overlay_empty'])}</p>
+</div>"""
+
+    # Localized hint strings for JS (preset id -> tip text).
+    overlay_hints = {p["id"]: s[f"overlay_preset_{p['id']}_hint"] for p in OVERLAY_PRESETS}
+    overlay_hint_fmt = s["overlay_active_hint"]
+    default_preset = (presets_for_js[0]["id"] if presets_for_js else "custom")
+
     totals = ctx["totals"]
     changes_html = _li(ctx["changes"], "changes", s["none"])
     missing_html = _li(snap.get("missing", []), "neg", s["none"])
@@ -419,6 +617,31 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
   .bar {{ height:5px; background:#2a3347; border-radius:3px; margin-top:4px; }}
   .bar-fill {{ height:100%; background:#4fc3f7; border-radius:3px; }}
   .state-cmp {{ margin:0 0 10px; }}
+  .overlay .ov-toolbar {{ display:flex; gap:8px; margin-bottom:10px; }}
+  .overlay .ov-toolbar button,
+  .overlay .ov-preset {{
+    background:#2a3347; color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:6px 12px; cursor:pointer; font-size:12px;
+  }}
+  .overlay .ov-toolbar button:hover,
+  .overlay .ov-preset:hover {{ background:#37474f; }}
+  .overlay .ov-preset.active {{
+    background:#1565c0; border-color:#42a5f5; font-weight:600;
+  }}
+  .ov-presets {{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }}
+  .ov-active-hint {{ min-height:1.2em; margin:0 0 10px; font-size:12px; }}
+  .ov-custom {{ margin-bottom:10px; }}
+  .ov-checks {{
+    display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:14px;
+    max-height:140px; overflow-y:auto; padding:4px 0;
+  }}
+  .ov-check {{
+    display:inline-flex; align-items:center; gap:6px; font-size:12px;
+    cursor:pointer; user-select:none;
+  }}
+  .ov-check input {{ accent-color: var(--c, #4fc3f7); }}
+  .ov-check span.unit {{ color:var(--muted); font-size:11px; }}
+  .overlay canvas {{ max-height:360px; }}
   .stats {{ display:flex; gap:22px; flex-wrap:wrap; font-size:13px; }}
   .stats b {{ font-size:19px; display:block; font-family:Consolas, monospace; }}
   footer {{ margin-top:36px; color:var(--muted); font-size:12px;
@@ -446,6 +669,8 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
   <div class="card">
     <div class="ov-item"><span class="muted">{escape(s['ov_regime'])}</span><b>{escape(regime)}</b></div>
     <div class="ov-item"><span class="muted">{escape(s['ov_balance'])}</span><b>{escape(balance_display)}</b></div>
+    <div class="ov-item"><span class="muted">{escape(s['ov_macro'])}</span><b>{escape(macro_display)}</b></div>
+    <div class="ov-item"><span class="muted">{escape(s['ov_macro_relevance'])}</span><b>{escape(rel_display)}</b></div>
     <h3 style="margin-top:14px">{escape(s['ov_risks'])}</h3>{risks_html}
   </div>
   <div class="card">
@@ -479,6 +704,9 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
 
 <h2>{escape(s['sec_evolution'])}</h2>
 {evolution_html}
+
+<h2>{escape(s['sec_overlay'])}</h2>
+{overlay_html}
 
 <h2>{escape(s['sec_charts'])}</h2>
 <div class="grid charts">{chart_divs}</div>
@@ -519,6 +747,11 @@ def render_html(ctx: dict[str, Any], lang: str = "en") -> str:
 
 <script>
 const CHARTS = {json.dumps(chart_configs)};
+const OVERLAY = {json.dumps(overlay_payload)};
+const OVERLAY_Y = {json.dumps(s['overlay_y'])};
+const OVERLAY_HINTS = {json.dumps(overlay_hints)};
+const OVERLAY_HINT_FMT = {json.dumps(overlay_hint_fmt)};
+const OVERLAY_DEFAULT = {json.dumps(default_preset)};
 Chart.defaults.color = "#8b96ab";
 Chart.defaults.borderColor = "#2a3347";
 for (const c of CHARTS) {{
@@ -551,6 +784,131 @@ for (const c of CHARTS) {{
     }},
   }});
 }}
+
+// --- Interactive overlay chart (presets + custom) ---------------------------
+(function () {{
+  const canvas = document.getElementById("chart_overlay");
+  if (!canvas || !OVERLAY.series || !OVERLAY.series.length) return;
+  const byId = Object.fromEntries(OVERLAY.series.map(s => [s.id, s]));
+  const emptyMsg = document.getElementById("ov-empty");
+  const hintEl = document.getElementById("ov-hint");
+  const customPanel = document.getElementById("ov-custom");
+  const presetById = Object.fromEntries((OVERLAY.presets || []).map(p => [p.id, p]));
+  let mode = "preset";
+  let activePreset = OVERLAY_DEFAULT;
+
+  const chart = new Chart(canvas, {{
+    type: "line",
+    data: {{ labels: OVERLAY.labels, datasets: [] }},
+    options: {{
+      animation: false, responsive: true, maintainAspectRatio: true, aspectRatio: 2.4,
+      interaction: {{ mode: "nearest", intersect: false }},
+      plugins: {{
+        legend: {{ display: true, labels: {{ boxWidth: 10 }} }},
+        tooltip: {{
+          callbacks: {{
+            label: function (ctx) {{
+              const ser = byId[ctx.dataset.seriesId];
+              if (!ser) return ctx.formattedValue;
+              const raw = ser.raw[ctx.dataIndex];
+              if (raw === null || raw === undefined) return ser.title + ": —";
+              return ser.title + ": " + raw + " " + ser.unit
+                   + "  (norm " + ctx.formattedValue + ")";
+            }},
+          }},
+        }},
+      }},
+      scales: {{
+        x: {{ ticks: {{ maxTicksLimit: 10, maxRotation: 0 }}, grid: {{ display: false }} }},
+        y: {{ min: 0, max: 100, title: {{ display: true, text: OVERLAY_Y }},
+             ticks: {{ maxTicksLimit: 6 }} }},
+      }},
+    }},
+  }});
+
+  function setChecks(ids) {{
+    const want = new Set(ids);
+    document.querySelectorAll("input[data-overlay-id]").forEach(el => {{
+      el.checked = want.has(el.getAttribute("data-overlay-id"));
+    }});
+  }}
+
+  function selectedIds() {{
+    return Array.from(document.querySelectorAll("input[data-overlay-id]:checked"))
+                .map(el => el.getAttribute("data-overlay-id"))
+                .filter(id => byId[id]);
+  }}
+
+  function rebuild() {{
+    const ids = selectedIds();
+    chart.data.datasets = ids.map(id => {{
+      const ser = byId[id];
+      return {{
+        label: ser.title,
+        seriesId: ser.id,
+        data: ser.norm,
+        borderColor: ser.color,
+        backgroundColor: "transparent",
+        borderWidth: 1.8, pointRadius: 0, spanGaps: true, tension: 0.1,
+      }};
+    }});
+    chart.update("none");
+    if (emptyMsg) emptyMsg.style.display = ids.length ? "none" : "block";
+    canvas.style.display = ids.length ? "block" : "none";
+  }}
+
+  function setActiveButton(presetId) {{
+    document.querySelectorAll(".ov-preset").forEach(btn => {{
+      btn.classList.toggle("active", btn.getAttribute("data-preset") === presetId);
+    }});
+  }}
+
+  function applyPreset(presetId) {{
+    activePreset = presetId;
+    setActiveButton(presetId);
+    if (presetId === "custom") {{
+      mode = "custom";
+      if (customPanel) customPanel.hidden = false;
+      if (hintEl) hintEl.textContent = "";
+      rebuild();
+      return;
+    }}
+    mode = "preset";
+    if (customPanel) customPanel.hidden = true;
+    const preset = presetById[presetId];
+    if (!preset) return;
+    setChecks(preset.series);
+    if (hintEl) {{
+      const tip = OVERLAY_HINTS[presetId] || "";
+      hintEl.textContent = tip ? OVERLAY_HINT_FMT.replace("{{hint}}", tip) : "";
+    }}
+    rebuild();
+  }}
+
+  document.querySelectorAll(".ov-preset").forEach(btn => {{
+    btn.addEventListener("click", () => applyPreset(btn.getAttribute("data-preset")));
+  }});
+  document.querySelectorAll("input[data-overlay-id]").forEach(el => {{
+    el.addEventListener("change", () => {{
+      if (mode !== "custom") applyPreset("custom");
+      else rebuild();
+    }});
+  }});
+  const allBtn = document.getElementById("ov-all");
+  const clearBtn = document.getElementById("ov-clear");
+  if (allBtn) allBtn.addEventListener("click", () => {{
+    applyPreset("custom");
+    document.querySelectorAll("input[data-overlay-id]").forEach(el => {{ el.checked = true; }});
+    rebuild();
+  }});
+  if (clearBtn) clearBtn.addEventListener("click", () => {{
+    applyPreset("custom");
+    document.querySelectorAll("input[data-overlay-id]").forEach(el => {{ el.checked = false; }});
+    rebuild();
+  }});
+
+  applyPreset(OVERLAY_DEFAULT);
+}})();
 </script>
 </body>
 </html>"""

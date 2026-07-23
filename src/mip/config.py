@@ -17,9 +17,9 @@ class SeriesDef:
     series_id: str
     asset: str
     category: str        # market | fundamental | macro | positioning
-    source: str          # yahoo | fred | eia | cftc
+    source: str          # yahoo | fred | eia | cftc | chinadata
     source_id: str
-    frequency: str       # daily | weekly
+    frequency: str       # daily | weekly | monthly
     unit: str
     description: str
     max_staleness_days: int
@@ -53,6 +53,18 @@ SERIES: list[SeriesDef] = [
               "daily", "index", "Broad US dollar index", 8),
     SeriesDef("macro.rates.fedfunds", ASSET, "macro", "fred", "DFF",
               "daily", "percent", "Effective federal funds rate", 8),
+    # Phase 3 recession-risk set (ADR-0013) — curated, not the full FRED catalogue.
+    SeriesDef("macro.rates.t10y2y", ASSET, "macro", "fred", "T10Y2Y",
+              "daily", "percent", "10-year minus 2-year Treasury yield spread", 8),
+    SeriesDef("macro.financial.nfci", ASSET, "macro", "fred", "NFCI",
+              "weekly", "index", "Chicago Fed National Financial Conditions Index", 14),
+    SeriesDef("macro.labor.unrate", ASSET, "macro", "fred", "UNRATE",
+              "monthly", "percent", "US civilian unemployment rate", 75),
+    # -- China demand (chinadata.live; ADR-0013) -------------------------------
+    SeriesDef("macro.china.pmi", ASSET, "macro", "chinadata", "china-pmi",
+              "monthly", "index", "China manufacturing PMI (NBS via chinadata.live)", 75),
+    SeriesDef("macro.china.crude_imports", ASSET, "macro", "chinadata", "hs-270900-import",
+              "monthly", "bln USD", "China crude oil import value (GACC HS 270900, USD bn)", 100),
     # -- Fundamentals (EIA) ------------------------------------------------
     # source_id encodes "route:seriesId" within the EIA API v2 tree.
     # Series IDs verified against the live API on 2026-07-22

@@ -329,6 +329,107 @@ def build_snapshot(conn: sqlite3.Connection, quality: QualityReport,
     else:
         missing.append("interest rates")
 
+    # --- Macro Phase 3: China demand + recession risk (ADR-0013) --------------
+    pmi = frame("macro.china.pmi")
+    if len(pmi) >= 2:
+        last_pmi = float(pmi.iloc[-1])
+        prev_pmi = float(pmi.iloc[-2])
+        # Direction vs expansion threshold 50, with MoM confirmation.
+        if last_pmi >= 50 and last_pmi >= prev_pmi:
+            direction = "up"
+        elif last_pmi < 50 and last_pmi <= prev_pmi:
+            direction = "down"
+        elif last_pmi >= 50:
+            direction = "up"
+        elif last_pmi < 50:
+            direction = "down"
+        else:
+            direction = "flat"
+        regime = "expansion" if last_pmi >= 50 else "contraction"
+        facts.append(_fact(
+            "china_pmi", "China manufacturing PMI", "macro.china.pmi", pmi,
+            last_pmi, direction,
+            f"China manufacturing PMI {last_pmi:.1f} ({regime}), "
+            f"{last_pmi - prev_pmi:+.1f} MoM as of {pmi.index[-1].strftime('%Y-%m')}",
+            stale="macro.china.pmi" in stale,
+        ))
+    else:
+        missing.append("China manufacturing PMI")
+
+    china_imp = frame("macro.china.crude_imports")
+    if len(china_imp) >= 2:
+        last_ci = float(china_imp.iloc[-1])
+        prev_ci = float(china_imp.iloc[-2])
+        chg = (last_ci / prev_ci - 1) * 100 if prev_ci else 0.0
+        yoy = None
+        if len(china_imp) >= 13:
+            yoy = (last_ci / float(china_imp.iloc[-13]) - 1) * 100
+        direction = "up" if chg > 2 else ("down" if chg < -2 else "flat")
+        detail = (f"China crude import value {last_ci:.1f} bln USD, "
+                  f"{chg:+.1f}% MoM as of {china_imp.index[-1].strftime('%Y-%m')}")
+        if yoy is not None:
+            detail += f", {yoy:+.1f}% YoY"
+        facts.append(_fact(
+            "china_crude_imports", "China crude oil imports (customs value)",
+            "macro.china.crude_imports", china_imp, last_ci, direction, detail,
+            stale="macro.china.crude_imports" in stale,
+        ))
+    else:
+        missing.append("China crude oil imports")
+
+    curve = frame("macro.rates.t10y2y")
+    if len(curve) >= 21:
+        last_c = float(curve.iloc[-1])
+        prev_c = float(curve.iloc[-21])
+        chg = last_c - prev_c
+        # Negative / falling spread = recession risk rising = bearish for oil.
+        if last_c < 0:
+            direction = "down"
+        elif chg < -0.05:
+            direction = "down"
+        elif chg > 0.05:
+            direction = "up"
+        else:
+            direction = "flat"
+        shape = "inverted" if last_c < 0 else "upward-sloping"
+        facts.append(_fact(
+            "yield_curve", "US Treasury 10y-2y spread", "macro.rates.t10y2y",
+            curve, last_c, direction,
+            f"10y-2y spread {last_c:+.2f}pp ({shape}), "
+            f"{chg:+.2f}pp over ~1 month",
+            stale="macro.rates.t10y2y" in stale,
+        ))
+
+    nfci = frame("macro.financial.nfci")
+    if len(nfci) >= 4:
+        last_n = float(nfci.iloc[-1])
+        prev_n = float(nfci.iloc[-4])
+        # Higher NFCI = tighter financial conditions = bearish for risk/oil.
+        direction = "up" if last_n > prev_n + 0.05 else (
+            "down" if last_n < prev_n - 0.05 else "flat")
+        tone = "tighter" if last_n > 0 else "looser than average"
+        facts.append(_fact(
+            "financial_conditions", "US financial conditions (NFCI)",
+            "macro.financial.nfci", nfci, last_n, direction,
+            f"NFCI {last_n:+.3f} ({tone}), "
+            f"{last_n - prev_n:+.3f} over ~4 weeks",
+            stale="macro.financial.nfci" in stale,
+        ))
+
+    unrate = frame("macro.labor.unrate")
+    if len(unrate) >= 2:
+        last_u = float(unrate.iloc[-1])
+        prev_u = float(unrate.iloc[-2])
+        chg = last_u - prev_u
+        direction = "up" if chg > 0.05 else ("down" if chg < -0.05 else "flat")
+        facts.append(_fact(
+            "unemployment", "US unemployment rate", "macro.labor.unrate",
+            unrate, last_u, direction,
+            f"Unemployment rate {last_u:.1f}%, {chg:+.1f}pp MoM "
+            f"as of {unrate.index[-1].strftime('%Y-%m')}",
+            stale="macro.labor.unrate" in stale,
+        ))
+
     # --- Positioning ----------------------------------------------------------
     mm = frame("wti.positioning.mm_net")
     if len(mm) >= 8:

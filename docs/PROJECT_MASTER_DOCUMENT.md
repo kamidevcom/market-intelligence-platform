@@ -2,7 +2,7 @@
 
 ## Project Master Document & AI Development Context
 
-**Status:** Phase 2 delivered (fundamental depth + analytical deepening live); Phase 3 next
+**Status:** Phase 3 delivered (slim China-focused macro); Phase 4 next
 **Primary Market:** Crude Oil — WTI (CL)
 **Architecture:** Asset-Agnostic / Extensible
 **Primary User:** Professional Market Analyst / Professional Trader
@@ -1046,13 +1046,16 @@ Priority: High
 
 Deepen the macro dimension — **deliberately slim, China-focused**. Broad macro coverage adds noise faster than insight for oil; the phase concentrates on the few variables with first-order oil relevance:
 
-* China demand: manufacturing PMI, monthly crude oil import volumes (source decided at phase start — see data-architecture §1.5)
-* Recession risk indicators (a small, curated set — not the full FRED catalogue)
-* Macro relevance assessment (how much does each macro factor matter to the current oil regime?)
+* China demand: manufacturing PMI, monthly crude oil import values (chinadata.live — ADR-0013)
+* Recession risk indicators: US 10y−2y spread, NFCI, unemployment (FRED)
+* Macro relevance assessment (elevated / moderate / secondary) weighing macro vs fundamentals
+* Capped macro contribution to the composite bias (same pattern as fundamentals)
 
 Goal:
 
 Understand the macro environment affecting oil — without burying the fundamental signal under low-relevance macro series.
+
+**Status:** Delivered 2026-07-23.
 
 ---
 

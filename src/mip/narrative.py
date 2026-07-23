@@ -36,6 +36,17 @@ FUNDAMENTAL_MAP: dict[str, dict[str, int]] = {
 # Context-only fundamentals (policy-driven or ambiguous): spr, net_imports.
 FUNDAMENTAL_CONTRIBUTION_CAP = 2
 
+# Phase 3 macro block (China demand + recession risk) — capped like fundamentals
+# so a cluster of macro series cannot dominate the oil narrative (ADR-0013).
+MACRO_MAP: dict[str, dict[str, int]] = {
+    "china_pmi": {"up": +1, "down": -1, "flat": 0},
+    "china_crude_imports": {"up": +1, "down": -1, "flat": 0},
+    "yield_curve": {"up": +1, "down": -1, "flat": 0},          # steepening / positive
+    "financial_conditions": {"up": -1, "down": +1, "flat": 0},  # NFCI up = tighter
+    "unemployment": {"up": -1, "down": +1, "flat": 0},
+}
+MACRO_CONTRIBUTION_CAP = 2
+
 BIAS_LABELS = [
     (4, "bullish"),
     (2, "moderately bullish"),
@@ -46,7 +57,9 @@ BIAS_LABELS = [
 
 def _signal(fact: dict[str, Any]) -> int:
     """Directional oil-price signal of a single fact (0 for stale/context facts)."""
-    mapping = SIGNAL_MAP.get(fact["id"]) or FUNDAMENTAL_MAP.get(fact["id"])
+    mapping = (SIGNAL_MAP.get(fact["id"])
+               or FUNDAMENTAL_MAP.get(fact["id"])
+               or MACRO_MAP.get(fact["id"]))
     if mapping is None or fact.get("stale"):
         return 0
     return mapping.get(fact["direction"], 0)
@@ -107,12 +120,78 @@ def _fundamental_balance(snapshot: dict[str, Any]) -> dict[str, Any]:
             "contribution": contribution}
 
 
+def _macro_balance(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Capped China + recession-risk contribution (ADR-0013)."""
+    votes = 0
+    present = 0
+    for fact in snapshot["facts"]:
+        if fact["id"] in MACRO_MAP:
+            present += 1
+            votes += _signal(fact)
+    if votes >= 2:
+        label = "supportive for oil demand"
+    elif votes <= -2:
+        label = "headwind for oil demand"
+    elif present:
+        label = "mixed / inconclusive"
+    else:
+        label = "unknown (no Phase-3 macro data)"
+    contribution = max(-MACRO_CONTRIBUTION_CAP,
+                       min(MACRO_CONTRIBUTION_CAP, votes))
+    return {"label": label, "votes": votes, "present": present,
+            "contribution": contribution}
+
+
+def _macro_relevance(snapshot: dict[str, Any], balance: dict[str, Any],
+                     macro: dict[str, Any]) -> dict[str, Any]:
+    """How much the current oil regime should weigh macro vs fundamentals."""
+    reasons: list[str] = []
+    fund_votes = balance.get("votes", 0)
+    macro_votes = macro.get("votes", 0)
+    fund_present = balance.get("present", 0)
+    macro_present = macro.get("present", 0)
+
+    if macro_present == 0:
+        return {"label": "unavailable", "reasons": ["Phase-3 macro inputs not ingested"]}
+
+    # Strong one-sided fundamentals with conflicting macro -> macro is secondary.
+    if fund_present >= 3 and abs(fund_votes) >= 3 and macro_votes != 0:
+        if (fund_votes > 0) != (macro_votes > 0):
+            reasons.append(
+                f"fundamentals are clearly {balance['label']} while macro is "
+                f"{macro['label']} — oil physical balance takes precedence")
+            return {"label": "secondary", "reasons": reasons}
+
+    # Fundamentals mixed/unknown and macro decisive -> elevated.
+    if abs(fund_votes) <= 1 and abs(macro_votes) >= 2:
+        reasons.append(
+            "fundamentals are mixed; China/recession signals are the clearer directional input")
+        return {"label": "elevated", "reasons": reasons}
+
+    # China PMI in contraction is always worth flagging for oil demand.
+    facts = {f["id"]: f for f in snapshot["facts"]}
+    pmi = facts.get("china_pmi")
+    if pmi and pmi.get("value", 50) < 50 and not pmi.get("stale"):
+        reasons.append("China PMI below 50 — demand-side macro deserves attention")
+
+    curve = facts.get("yield_curve")
+    if curve and curve.get("value", 1) < 0 and not curve.get("stale"):
+        reasons.append("yield curve inverted — recession-risk weight rises")
+
+    if reasons:
+        return {"label": "moderate", "reasons": reasons}
+
+    reasons.append("macro and fundamental signals are both present without a clear dominance")
+    return {"label": "moderate", "reasons": reasons}
+
+
 # Core signals whose disagreement is worth naming explicitly in confidence.
-CORE_SIGNALS = ("price_trend", "market_structure", "inventories", "positioning")
+CORE_SIGNALS = ("price_trend", "market_structure", "inventories", "positioning",
+                "china_pmi")
 
 
 def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """Structured assessment: bias, ranked drivers, fundamental balance, confidence."""
+    """Structured assessment: bias, ranked drivers, balances, confidence."""
     facts = {f["id"]: f for f in snapshot["facts"]}
     bullish: list[dict[str, Any]] = []
     bearish: list[dict[str, Any]] = []
@@ -121,7 +200,7 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
     for fact in snapshot["facts"]:
         sig = _signal(fact)
         if fact["id"] in SIGNAL_MAP:
-            score += sig  # fundamentals contribute via the capped balance below
+            score += sig  # fundamentals/macro contribute via capped balances below
         if sig == 0:
             continue
         strength, basis = _strength(fact)
@@ -139,10 +218,14 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
     bearish.sort(key=lambda d: d["strength"], reverse=True)
 
     balance = _fundamental_balance(snapshot)
+    macro = _macro_balance(snapshot)
+    relevance = _macro_relevance(snapshot, balance, macro)
     score += balance["contribution"]
+    score += macro["contribution"]
 
     directional = [f for f in snapshot["facts"]
-                   if (f["id"] in SIGNAL_MAP or f["id"] in FUNDAMENTAL_MAP)
+                   if (f["id"] in SIGNAL_MAP or f["id"] in FUNDAMENTAL_MAP
+                       or f["id"] in MACRO_MAP)
                    and not f.get("stale")]
     bias = _bias_label(score) if directional else "unknown (insufficient data)"
     aligned_drivers, opposing_drivers = (
@@ -215,6 +298,11 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
         conf_down.append(
             f"volatility in the {vol['percentile']:.0f}th percentile - regime may shift quickly")
 
+    if relevance["label"] == "elevated":
+        conf_up.append("macro relevance elevated: " + relevance["reasons"][0])
+    elif relevance["label"] == "secondary":
+        conf_up.append("macro relevance secondary: " + relevance["reasons"][0])
+
     if len(conf_down) >= 3 or n_signals < 2:
         confidence = "Low"
     elif conf_down and len(conf_down) > len(conf_up):
@@ -230,6 +318,8 @@ def assess(snapshot: dict[str, Any]) -> dict[str, Any]:
         "bias": bias,
         "score": score,
         "fundamental_balance": balance,
+        "macro_balance": macro,
+        "macro_relevance": relevance,
         # Ranked driver objects (strongest first) for the dashboard/analysis.
         "drivers_bullish": bullish,
         "drivers_bearish": bearish,
@@ -334,6 +424,15 @@ def render(snapshot: dict[str, Any], assessment: dict[str, Any],
     if balance and balance["present"]:
         lines.append(f"Supply/demand balance: {balance['label']} "
                      f"({balance['present']} fundamental inputs)")
+    macro = assessment.get("macro_balance")
+    if macro and macro["present"]:
+        lines.append(f"Macro (China/recession): {macro['label']} "
+                     f"({macro['present']} inputs)")
+    relevance = assessment.get("macro_relevance")
+    if relevance and relevance.get("label") not in (None, "unavailable"):
+        lines.append(f"Macro relevance: {relevance['label']}")
+        for reason in relevance.get("reasons", [])[:2]:
+            lines.append(f"  . {reason}")
     lines.append("")
 
     if assessment["supporting"]:
@@ -345,7 +444,7 @@ def render(snapshot: dict[str, Any], assessment: dict[str, Any],
         lines.extend(f"  - {s}" for s in assessment["counteracting"])
         lines.append("")
 
-    directional_ids = set(SIGNAL_MAP) | set(FUNDAMENTAL_MAP)
+    directional_ids = set(SIGNAL_MAP) | set(FUNDAMENTAL_MAP) | set(MACRO_MAP)
     neutral = [f["detail"] for f in snapshot["facts"]
                if _signal(f) == 0 and f["id"] in directional_ids and not f.get("stale")]
     context = [f["detail"] for f in snapshot["facts"] if f["id"] not in directional_ids]

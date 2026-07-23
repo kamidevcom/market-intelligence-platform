@@ -21,6 +21,8 @@ UI: dict[str, dict[str, str]] = {
         "sec_overview": "Market Overview",
         "ov_regime": "Price regime",
         "ov_balance": "Supply/demand balance",
+        "ov_macro": "Macro (China / recession)",
+        "ov_macro_relevance": "Macro relevance",
         "ov_top_bull": "Top bullish drivers",
         "ov_top_bear": "Top bearish drivers",
         "ov_risks": "Main risks to this view",
@@ -41,6 +43,33 @@ UI: dict[str, dict[str, str]] = {
         "sec_evidence": "Market State — Evidence",
         "sec_narrative": "Narrative — Why",
         "sec_charts": "Charts — last 2 years",
+        "sec_overlay": "Overlay — compare series",
+        "overlay_hint": "Pick a ready-made analytical combination, or switch to Custom to choose series freely. Values are normalized 0–100 within the window so different units can share one axis; hover a point to see the raw value and unit.",
+        "overlay_select_all": "Select all",
+        "overlay_clear": "Clear",
+        "overlay_empty": "Select at least one series to display.",
+        "overlay_y": "Normalized (0–100)",
+        "overlay_presets_label": "Combinations",
+        "overlay_custom": "Custom",
+        "overlay_preset_fundamentals": "Price + inventories + structure",
+        "overlay_preset_fundamentals_hint": "Do price and physical tightness agree?",
+        "overlay_preset_structure": "Price + M1−M2 spread",
+        "overlay_preset_structure_hint": "Is the rally backed by backwardation?",
+        "overlay_preset_volatility": "Price + OVX",
+        "overlay_preset_volatility_hint": "Calm trend or stress-driven move?",
+        "overlay_preset_positioning": "Price + managed money",
+        "overlay_preset_positioning_hint": "Are speculative longs confirming the move?",
+        "overlay_preset_dollar": "Price + US dollar",
+        "overlay_preset_dollar_hint": "Classic oil–dollar macro channel",
+        "overlay_preset_demand": "Refinery runs + product stocks",
+        "overlay_preset_demand_hint": "End-user demand through the refining chain",
+        "overlay_preset_supply": "US production + inventories",
+        "overlay_preset_supply_hint": "Is new supply showing up in stocks?",
+        "overlay_preset_china": "Price + China PMI + China imports",
+        "overlay_preset_china_hint": "Does China demand confirm the oil move?",
+        "overlay_preset_recession": "Price + yield curve + NFCI + unemployment",
+        "overlay_preset_recession_hint": "Is US recession risk pressuring oil?",
+        "overlay_active_hint": "Reading tip: {hint}",
         "sec_status": "Data Status",
         "sec_quality": "Recent Data Quality Findings",
         "sec_capabilities": "System Capabilities",
@@ -92,6 +121,8 @@ UI: dict[str, dict[str, str]] = {
         "sec_overview": "نمای کلی بازار",
         "ov_regime": "رژیم قیمتی",
         "ov_balance": "تعادل عرضه/تقاضا",
+        "ov_macro": "ماکرو (چین / رکود)",
+        "ov_macro_relevance": "اهمیت ماکرو",
         "ov_top_bull": "مهم‌ترین محرک‌های صعودی",
         "ov_top_bear": "مهم‌ترین محرک‌های نزولی",
         "ov_risks": "ریسک‌های اصلی این تحلیل",
@@ -112,6 +143,33 @@ UI: dict[str, dict[str, str]] = {
         "sec_evidence": "وضعیت بازار — شواهد",
         "sec_narrative": "روایت — چرا",
         "sec_charts": "نمودارها — دو سال اخیر",
+        "sec_overlay": "همپوشانی — مقایسه سری‌ها",
+        "overlay_hint": "یک ترکیب تحلیلی آماده انتخاب کنید، یا «سفارشی» را بزنید تا خودتان سری‌ها را انتخاب کنید. مقادیر در بازهٔ نمودار به ۰–۱۰۰ نرمال شده‌اند؛ با نگه داشتن نشانگر روی نقطه، مقدار خام و واحد دیده می‌شود.",
+        "overlay_select_all": "انتخاب همه",
+        "overlay_clear": "پاک کردن",
+        "overlay_empty": "حداقل یک سری را انتخاب کنید.",
+        "overlay_y": "نرمال‌شده (۰–۱۰۰)",
+        "overlay_presets_label": "ترکیب‌ها",
+        "overlay_custom": "سفارشی",
+        "overlay_preset_fundamentals": "قیمت + موجودی + ساختار",
+        "overlay_preset_fundamentals_hint": "آیا قیمت و تنگی فیزیکی هم‌خوان‌اند؟",
+        "overlay_preset_structure": "قیمت + اسپرد M1−M2",
+        "overlay_preset_structure_hint": "آیا رالی با بک‌واردیشن پشتیبانی می‌شود؟",
+        "overlay_preset_volatility": "قیمت + OVX",
+        "overlay_preset_volatility_hint": "روند آرام است یا حرکت استرس‌محور؟",
+        "overlay_preset_positioning": "قیمت + Managed Money",
+        "overlay_preset_positioning_hint": "آیا سفته‌بازان حرکت را تأیید می‌کنند؟",
+        "overlay_preset_dollar": "قیمت + دلار آمریکا",
+        "overlay_preset_dollar_hint": "کانال کلاسیک ماکروی نفت–دلار",
+        "overlay_preset_demand": "بهره‌برداری پالایشگاه + موجودی فرآورده",
+        "overlay_preset_demand_hint": "تقاضای نهایی از مسیر زنجیره پالایش",
+        "overlay_preset_supply": "تولید آمریکا + موجودی",
+        "overlay_preset_supply_hint": "آیا عرضهٔ جدید در موجودی دیده می‌شود؟",
+        "overlay_preset_china": "قیمت + PMI چین + واردات چین",
+        "overlay_preset_china_hint": "آیا تقاضای چین حرکت نفت را تأیید می‌کند؟",
+        "overlay_preset_recession": "قیمت + منحنی بازده + NFCI + بیکاری",
+        "overlay_preset_recession_hint": "آیا ریسک رکود آمریکا روی نفت فشار می‌آورد؟",
+        "overlay_active_hint": "نکتهٔ خواندن: {hint}",
         "sec_status": "وضعیت داده‌ها",
         "sec_quality": "یافته‌های اخیر کیفیت داده",
         "sec_capabilities": "قابلیت‌های سیستم",
@@ -179,6 +237,20 @@ BALANCE: dict[str, str] = {
     "unknown (no fundamental data)": "نامشخص (بدون داده بنیادی)",
 }
 
+MACRO_BALANCE: dict[str, str] = {
+    "supportive for oil demand": "حامی تقاضای نفت",
+    "headwind for oil demand": "خلاف جهت تقاضای نفت",
+    "mixed / inconclusive": "مختلط / نامشخص",
+    "unknown (no Phase-3 macro data)": "نامشخص (بدون داده ماکرو فاز ۳)",
+}
+
+MACRO_RELEVANCE: dict[str, str] = {
+    "elevated": "بالا",
+    "moderate": "متوسط",
+    "secondary": "فرعی",
+    "unavailable": "ناموجود",
+}
+
 STATE: dict[str, str] = {
     "ok": "سالم",
     "stale": "کهنه",
@@ -203,6 +275,11 @@ FACT_LABEL: dict[str, str] = {
     "dollar": "دلار آمریکا (شاخص گسترده)",
     "rates": "نرخ بهره فدرال",
     "positioning": "خالص پوزیشن Managed Money",
+    "china_pmi": "PMI تولیدی چین",
+    "china_crude_imports": "واردات نفت خام چین (ارزش گمرکی)",
+    "yield_curve": "اسپرد بازده ۱۰ساله−۲ساله آمریکا",
+    "financial_conditions": "شرایط مالی آمریکا (NFCI)",
+    "unemployment": "نرخ بیکاری آمریکا",
 }
 
 # Chart titles by chart id.
@@ -210,6 +287,8 @@ CHART_TITLE: dict[str, str] = {
     "price": "قرارداد ماه اول WTI (CL=F) با میانگین‌های ۲۰ و ۵۰ روزه",
     "structure": "اسپرد تقویمی M1−M2 (بک‌واردیشن > 0)",
     "bias_evolution": "تحول سوگیری در طول زمان",
+    "wti_price_close": "قیمت پایانی ماه اول WTI (CL=F)",
+    "wti_price_spot": "قیمت اسپات WTI، کوشینگ",
     "wti_vol_ovx": "نوسان ضمنی (OVX)",
     "wti_inventory_us_commercial": "موجودی تجاری نفت خام آمریکا",
     "wti_inventory_cushing": "موجودی کوشینگ (نقطه تحویل WTI)",
@@ -225,7 +304,11 @@ CHART_TITLE: dict[str, str] = {
     "wti_positioning_open_interest": "Open Interest (فیوچرز WTI)",
     "macro_usd_broad": "شاخص گسترده دلار آمریکا",
     "macro_rates_fedfunds": "نرخ موثر فدرال فاندز",
-    "wti_price_spot": "قیمت اسپات WTI، کوشینگ (کنترل متقابل)",
+    "macro_rates_t10y2y": "اسپرد بازده ۱۰ساله−۲ساله آمریکا",
+    "macro_financial_nfci": "شرایط مالی آمریکا (NFCI)",
+    "macro_labor_unrate": "نرخ بیکاری آمریکا",
+    "macro_china_pmi": "PMI تولیدی چین",
+    "macro_china_crude_imports": "ارزش واردات نفت خام چین",
 }
 
 # Series description column in the status table.
@@ -240,6 +323,11 @@ SERIES_DESC: dict[str, str] = {
     "wti.price.spot": "قیمت اسپات WTI، کوشینگ (کنترل متقابل در برابر فیوچرز)",
     "macro.usd.broad": "شاخص گسترده دلار آمریکا",
     "macro.rates.fedfunds": "نرخ موثر فدرال فاندز",
+    "macro.rates.t10y2y": "اسپرد بازده ۱۰ساله منهای ۲ساله خزانه‌داری آمریکا",
+    "macro.financial.nfci": "شاخص شرایط مالی ملی شیکاگو فدرال",
+    "macro.labor.unrate": "نرخ بیکاری غیرنظامی آمریکا",
+    "macro.china.pmi": "PMI تولیدی چین (NBS از طریق chinadata.live)",
+    "macro.china.crude_imports": "ارزش واردات نفت خام چین (GACC HS 270900)",
     "wti.inventory.us_commercial": "موجودی تجاری نفت خام آمریکا بدون SPR",
     "wti.inventory.cushing": "موجودی نفت خام کوشینگ، اوکلاهما (نقطه تحویل WTI)",
     "wti.inventory.spr": "ذخایر استراتژیک نفت خام آمریکا",
@@ -324,6 +412,18 @@ def t_balance(value: str, lang: str) -> str:
     if lang != "fa":
         return value
     return BALANCE.get(value, value)
+
+
+def t_macro_balance(value: str, lang: str) -> str:
+    if lang != "fa":
+        return value
+    return MACRO_BALANCE.get(value, value)
+
+
+def t_macro_relevance(value: str, lang: str) -> str:
+    if lang != "fa":
+        return value
+    return MACRO_RELEVANCE.get(value, value)
 
 
 def t_state(value: str, lang: str) -> str:
